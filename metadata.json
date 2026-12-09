@@ -1,0 +1,6 @@
+{
+  "name": "EPP Natur Label Manager",
+  "description": "Industrial quality control label generator and reference quantity manager for EPP Natur Maroc.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
