@@ -55,7 +55,7 @@ export const SignatureGraphic: React.FC<SignatureGraphicProps> = ({
       src={src}
       alt="Inspector Signature"
       referrerPolicy="no-referrer"
-      className={`${className} w-auto object-contain object-left mix-blend-multiply`}
+      className={`${className} w-auto object-contain object-center mix-blend-multiply`}
     />
   );
 };

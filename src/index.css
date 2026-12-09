@@ -18,21 +18,70 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Crisp printable label sheet rules */
+/*
+ * Exact A4 portrait adhesive label sheet geometry:
+ * - Physical sheet: 210mm × 297mm (A4 portrait)
+ * - Physical grid: 2 columns × 4 rows = 8 stickers
+ * - Sticker pitch: 105mm × 74.25mm per sticker cell (matches ~104.65mm × 74.80mm caliper measurements)
+ * - Centered printable artwork: 94mm × 62mm (5.5mm H inset, 6.125mm V inset for safe printer margins)
+ */
+.a4-sheet-page {
+  width: 210mm;
+  height: 297mm;
+  background-color: #ffffff;
+  display: grid;
+  grid-template-columns: repeat(2, 105mm);
+  grid-template-rows: repeat(4, 74.25mm);
+  box-sizing: border-box;
+  margin: 0 auto;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.a4-sticker-cell {
+  width: 105mm;
+  height: 74.25mm;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  position: relative;
+}
+
+/* Subtle on-screen physical sticker cut-line guides (never printed) */
+.a4-sticker-cell-guides {
+  border-right: 1px dashed #cbd5e1;
+  border-bottom: 1px dashed #cbd5e1;
+}
+
+.a4-sticker-cell-guides:nth-child(2n) {
+  border-right: none;
+}
+
+.a4-sticker-cell-guides:nth-child(n + 7) {
+  border-bottom: none;
+}
+
+.a4-label-artwork {
+  width: 94mm;
+  height: 62mm;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+/* Actual-size A4 portrait print rules — zero unintended scaling */
 @media print {
   @page {
-    size: A4 landscape;
-    margin: 6mm;
+    size: 210mm 297mm;
+    margin: 0;
   }
 
-  html.print-portrait {
-    /* Optional portrait override when user switches orientation */
-  }
-
+  html,
   body {
-    background: #ffffff !important;
+    width: 210mm !important;
     margin: 0 !important;
     padding: 0 !important;
+    background: #ffffff !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
@@ -41,20 +90,41 @@
     display: none !important;
   }
 
-  .print-sheet-wrapper {
-    position: static !important;
-    width: 100% !important;
-    max-width: none !important;
+  .print-pages-stack {
+    display: block !important;
     margin: 0 !important;
     padding: 0 !important;
-    box-shadow: none !important;
-    border: none !important;
-    background: #ffffff !important;
   }
 
-  .print-grid {
-    gap: 6mm 8mm !important;
-    width: 100% !important;
+  .a4-sheet-frame {
+    border: none !important;
+    box-shadow: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    width: 210mm !important;
+    height: 297mm !important;
+    overflow: hidden !important;
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .a4-sheet-frame:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+
+  .a4-sheet-page {
+    width: 210mm !important;
+    height: 297mm !important;
+    margin: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    overflow: hidden !important;
+  }
+
+  .a4-sticker-cell-guides {
+    border: none !important;
   }
 
   .qc-label-card {

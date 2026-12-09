@@ -30,4 +30,15 @@ export interface SheetSettings {
   signatureDarkness: number; // 0..4
 }
 
+export interface ImportedLabelRecord {
+  id: string;
+  rowNumber: number;
+  name: string;
+  quantity: number | null;
+  lotNumber?: string;
+  dateISO?: string;
+  dateDisplay?: string;
+  plantName?: string;
+}
+
 export type ActiveTab = 'sheet' | 'references';

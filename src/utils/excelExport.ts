@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
-import { ReferenceItem, SheetSettings } from '../types';
+import { ImportedLabelRecord, ReferenceItem, SheetSettings } from '../types';
 import { formatLabelDate } from '../data/defaultReferences';
+import { LABELS_PER_A4_PAGE, paginateLabels } from './excelImport';
 
 const DEFAULT_LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="660" height="228" viewBox="0 0 220 76" fill="none">
   <path d="M36 25C58 8 92 2 126 11C137 14 146 21 151 28L108 38C101 26 83 22 61 27L36 25Z" fill="#0024E6"/>
@@ -35,6 +36,14 @@ interface RenderedPng {
   base64: string;
   width: number;
   height: number;
+}
+
+interface PrintableLabelData {
+  name: string;
+  quantity: number | null;
+  lotNumber: string;
+  dateDisplay: string;
+  plantName: string;
 }
 
 function renderSourceToPng(src: string, filter: string): Promise<RenderedPng> {
@@ -120,21 +129,22 @@ const WHITE_FILL: ExcelJS.Fill = {
   fgColor: { argb: 'FFFFFFFF' },
 };
 
-/**
- * Exports a real, styled .xlsx Excel workbook matching the exact 2x3 EPP NATUR MAROC
- * Excel sheet layout (columns A-D & F-I, rows 1-40, borders, typography, colors,
- * embedded real logo & real signature, and 1-page A4 print setup).
- */
-export async function exportStyledExcelWorkbook(
-  reference: ReferenceItem,
-  settings: SheetSettings
+async function buildAndDownloadStyledWorkbook(
+  labels: PrintableLabelData[],
+  settings: SheetSettings,
+  downloadFileName: string
 ): Promise<void> {
-  const ExcelLib =
-    (ExcelJS as unknown as { Workbook?: typeof ExcelJS.Workbook; default?: { Workbook?: typeof ExcelJS.Workbook } });
+  const ExcelLib = ExcelJS as unknown as {
+    Workbook?: typeof ExcelJS.Workbook;
+    default?: { Workbook?: typeof ExcelJS.Workbook };
+  };
   const WorkbookCtor = ExcelLib.Workbook ?? ExcelLib.default?.Workbook;
   if (!WorkbookCtor) {
     throw new Error('ExcelJS Workbook constructor could not be loaded.');
   }
+
+  const pages = paginateLabels(labels, LABELS_PER_A4_PAGE);
+  const pageCount = Math.max(1, pages.length);
 
   const workbook = new WorkbookCtor();
   workbook.creator = 'EPP Natur Label Manager';
@@ -143,35 +153,35 @@ export async function exportStyledExcelWorkbook(
   const sheet = workbook.addWorksheet('Etiquettes', {
     views: [{ showGridLines: true }],
     pageSetup: {
-      paperSize: 9, // A4
-      orientation: settings.labelsPerSheet >= 8 ? 'portrait' : 'landscape',
+      paperSize: 9, // A4 (210mm × 297mm)
+      orientation: 'portrait',
       fitToPage: true,
       fitToWidth: 1,
-      fitToHeight: 1,
+      fitToHeight: pageCount,
       horizontalCentered: true,
       verticalCentered: true,
       margins: {
-        left: 0.25,
-        right: 0.25,
-        top: 0.25,
-        bottom: 0.25,
-        header: 0.1,
-        footer: 0.1,
+        left: 0.2,
+        right: 0.2,
+        top: 0.2,
+        bottom: 0.2,
+        header: 0,
+        footer: 0,
       },
     },
   });
 
-  // Exact column widths mirroring the original Excel layout (A-D left label, E gap, F-I right label)
+  // Balanced A4 portrait 2-column geometry (A-D left sticker, E center spacer, F-I right sticker)
   sheet.columns = [
-    { key: 'A', width: 19 },
-    { key: 'B', width: 14.5 },
-    { key: 'C', width: 14.5 },
-    { key: 'D', width: 20 },
-    { key: 'E', width: 2.6 },
-    { key: 'F', width: 19 },
-    { key: 'G', width: 14.5 },
-    { key: 'H', width: 14.5 },
-    { key: 'I', width: 20 },
+    { key: 'A', width: 17.5 },
+    { key: 'B', width: 13.5 },
+    { key: 'C', width: 13.5 },
+    { key: 'D', width: 19 },
+    { key: 'E', width: 3.5 },
+    { key: 'F', width: 17.5 },
+    { key: 'G', width: 13.5 },
+    { key: 'H', width: 13.5 },
+    { key: 'I', width: 19 },
   ];
 
   // Prepare crisp embedded PNGs for logo and signature
@@ -193,56 +203,47 @@ export async function exportStyledExcelWorkbook(
       })
     : null;
 
-  const formattedDate = formatLabelDate(settings.dateISO, settings.dateFormat);
-  const qtyText =
-    reference.quantity !== null && reference.quantity > 0
-      ? `${reference.quantity}  ${settings.unitLabel}`
-      : `___  ${settings.unitLabel}`;
-
-  // Calculate pixel dimensions for logo and signature preserving aspect ratio
+  // Calculate crisp pixel dimensions for logo and signature preserving aspect ratio
   const logoSizeStep = Math.max(0, Math.min(8, Math.round(settings.logoSize ?? 4)));
-  const logoHeightPx = 36 + logoSizeStep * 5; // 36px..76px
+  const logoHeightPx = 34 + logoSizeStep * 4.5;
   const logoAspect = logoPng.width / logoPng.height;
-  let finalLogoH = logoHeightPx;
+  let finalLogoH = Math.min(58, Math.round(logoHeightPx));
   let finalLogoW = Math.round(finalLogoH * logoAspect);
-  if (finalLogoW > 205) {
-    finalLogoW = 205;
+  if (finalLogoW > 175) {
+    finalLogoW = 175;
     finalLogoH = Math.max(20, Math.round(finalLogoW / logoAspect));
-  }
-  if (finalLogoH > 72) {
-    finalLogoH = 72;
-    finalLogoW = Math.round(finalLogoH * logoAspect);
   }
 
   let finalSigW = 0;
   let finalSigH = 0;
   if (signaturePng) {
-    const sigSizeStep = Math.max(0, Math.min(8, Math.round(settings.signatureSize ?? 4)));
-    const sigHeightPx = 26 + sigSizeStep * 4.5; // 26px..62px
+    const sigSizeStep = Math.max(0, Math.min(8, Math.round(settings.signatureSize ?? 3)));
+    const sigHeightPx = 30 + sigSizeStep * 3.5;
     const sigAspect = signaturePng.width / signaturePng.height;
-    finalSigH = Math.round(sigHeightPx);
+    finalSigH = Math.min(44, Math.round(sigHeightPx));
     finalSigW = Math.round(finalSigH * sigAspect);
-    if (finalSigW > 160) {
-      finalSigW = 160;
-      finalSigH = Math.max(16, Math.round(finalSigW / sigAspect));
-    }
-    if (finalSigH > 64) {
-      finalSigH = 64;
-      finalSigW = Math.round(finalSigH * sigAspect);
+    if (finalSigW > 115) {
+      finalSigW = 115;
+      finalSigH = Math.max(18, Math.round(finalSigW / sigAspect));
     }
   }
 
-  const totalLabels = settings.labelsPerSheet;
-  const rowPairs = Math.ceil(totalLabels / 2);
-
-  // Column letters helper for left (offset 0) vs right (offset 5) label
   const getColLetter = (col1Based: number) => String.fromCharCode(64 + col1Based);
 
-  const renderLabelBlock = (baseRow: number, startCol1Based: number) => {
+  const renderLabelBlock = (
+    baseRow: number,
+    startCol1Based: number,
+    labelData: PrintableLabelData
+  ) => {
     const c1 = getColLetter(startCol1Based); // A or F
     const c2 = getColLetter(startCol1Based + 1); // B or G
     const c3 = getColLetter(startCol1Based + 2); // C or H
     const c4 = getColLetter(startCol1Based + 3); // D or I
+
+    const qtyText =
+      labelData.quantity !== null && labelData.quantity > 0
+        ? `${labelData.quantity}  ${settings.unitLabel}`
+        : `___  ${settings.unitLabel}`;
 
     // Paint clean white background across all 12 rows x 4 columns of the label
     for (let rOffset = 0; rOffset < 12; rOffset++) {
@@ -256,8 +257,8 @@ export async function exportStyledExcelWorkbook(
     // Row +0: Top Reference Title Banner (merged c1:c4)
     sheet.mergeCells(`${c1}${baseRow}:${c4}${baseRow}`);
     const titleCell = sheet.getCell(`${c1}${baseRow}`);
-    titleCell.value = reference.name;
-    titleCell.font = { name: 'Calibri', size: 12, bold: true, color: { argb: 'FF000000' } };
+    titleCell.value = labelData.name;
+    titleCell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF000000' } };
     titleCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 0 };
     titleCell.border = {
       top: THIN_BLACK,
@@ -266,11 +267,11 @@ export async function exportStyledExcelWorkbook(
       right: THIN_BLACK,
     };
 
-    // Rows +1..+4: 100% REVISADAS + Logo area (single merged banner box for unbroken outer borders)
+    // Rows +1..+4: 100% REVISADAS + Logo area (single merged box for unbroken borders)
     sheet.mergeCells(`${c1}${baseRow + 1}:${c4}${baseRow + 4}`);
     const revCell = sheet.getCell(`${c1}${baseRow + 1}`);
     revCell.value = settings.inspectionHeader;
-    revCell.font = { name: 'Calibri', size: 15, bold: false, color: { argb: 'FF000000' } };
+    revCell.font = { name: 'Calibri', size: 14, bold: false, color: { argb: 'FF000000' } };
     revCell.alignment = { vertical: 'middle', horizontal: 'left' };
     revCell.border = {
       top: THIN_BLACK,
@@ -279,10 +280,10 @@ export async function exportStyledExcelWorkbook(
       right: THIN_BLACK,
     };
 
-    // Row +5: PLANTA PRODUCTIVA | TANGER
+    // Row +5: PLANTA PRODUCTIVA | Plant Name
     const plantLabelCell = sheet.getCell(`${c1}${baseRow + 5}`);
     plantLabelCell.value = 'PLANTA PRODUCTIVA';
-    plantLabelCell.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FF000000' } };
+    plantLabelCell.font = { name: 'Calibri', size: 9, bold: true, color: { argb: 'FF000000' } };
     plantLabelCell.alignment = { vertical: 'middle', horizontal: 'left' };
     plantLabelCell.border = {
       top: THIN_BLACK,
@@ -293,8 +294,8 @@ export async function exportStyledExcelWorkbook(
 
     sheet.mergeCells(`${c2}${baseRow + 5}:${c4}${baseRow + 5}`);
     const plantValCell = sheet.getCell(`${c2}${baseRow + 5}`);
-    plantValCell.value = settings.plantName;
-    plantValCell.font = { name: 'Calibri', size: 12, bold: false, color: { argb: 'FF000000' } };
+    plantValCell.value = labelData.plantName;
+    plantValCell.font = { name: 'Calibri', size: 11, bold: false, color: { argb: 'FF000000' } };
     plantValCell.alignment = { vertical: 'middle', horizontal: 'left' };
     plantValCell.border = {
       top: THIN_BLACK,
@@ -306,7 +307,7 @@ export async function exportStyledExcelWorkbook(
     // Row +6: REF. | Reference Name
     const refLabelCell = sheet.getCell(`${c1}${baseRow + 6}`);
     refLabelCell.value = 'REF.';
-    refLabelCell.font = { name: 'Calibri', size: 11, bold: false, color: { argb: 'FF000000' } };
+    refLabelCell.font = { name: 'Calibri', size: 10.5, bold: false, color: { argb: 'FF000000' } };
     refLabelCell.alignment = { vertical: 'middle', horizontal: 'left' };
     refLabelCell.border = {
       top: THIN_BLACK,
@@ -317,8 +318,8 @@ export async function exportStyledExcelWorkbook(
 
     sheet.mergeCells(`${c2}${baseRow + 6}:${c4}${baseRow + 6}`);
     const refValCell = sheet.getCell(`${c2}${baseRow + 6}`);
-    refValCell.value = reference.name;
-    refValCell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF000000' } };
+    refValCell.value = labelData.name;
+    refValCell.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FF000000' } };
     refValCell.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
     refValCell.border = {
       top: THIN_BLACK,
@@ -330,7 +331,7 @@ export async function exportStyledExcelWorkbook(
     // Row +7: LOTE Nº | Lot Number
     const lotLabelCell = sheet.getCell(`${c1}${baseRow + 7}`);
     lotLabelCell.value = 'LOTE Nº';
-    lotLabelCell.font = { name: 'Calibri', size: 11, bold: false, color: { argb: 'FF000000' } };
+    lotLabelCell.font = { name: 'Calibri', size: 10.5, bold: false, color: { argb: 'FF000000' } };
     lotLabelCell.alignment = { vertical: 'middle', horizontal: 'left' };
     lotLabelCell.border = {
       top: THIN_BLACK,
@@ -341,8 +342,8 @@ export async function exportStyledExcelWorkbook(
 
     sheet.mergeCells(`${c2}${baseRow + 7}:${c4}${baseRow + 7}`);
     const lotValCell = sheet.getCell(`${c2}${baseRow + 7}`);
-    lotValCell.value = settings.lotNumber;
-    lotValCell.font = { name: 'Calibri', size: 11.5, bold: false, color: { argb: 'FF000000' } };
+    lotValCell.value = labelData.lotNumber;
+    lotValCell.font = { name: 'Calibri', size: 11, bold: false, color: { argb: 'FF000000' } };
     lotValCell.alignment = { vertical: 'middle', horizontal: 'left' };
     lotValCell.border = {
       top: THIN_BLACK,
@@ -379,14 +380,14 @@ export async function exportStyledExcelWorkbook(
     // Quantity cell at bottom of left column (Row +11)
     const qtyCell = sheet.getCell(`${c1}${baseRow + 11}`);
     qtyCell.value = qtyText;
-    qtyCell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF000000' } };
+    qtyCell.font = { name: 'Calibri', size: 10.5, bold: true, color: { argb: 'FF000000' } };
     qtyCell.alignment = { vertical: 'middle', horizontal: 'center' };
 
     // FECHA Y FIRMA header at Row +8, Col 2..3
     sheet.mergeCells(`${c2}${baseRow + 8}:${c3}${baseRow + 8}`);
     const fechaLabelCell = sheet.getCell(`${c2}${baseRow + 8}`);
     fechaLabelCell.value = 'FECHA Y FIRMA';
-    fechaLabelCell.font = { name: 'Calibri', size: 10.5, bold: false, color: { argb: 'FF000000' } };
+    fechaLabelCell.font = { name: 'Calibri', size: 10, bold: false, color: { argb: 'FF000000' } };
     fechaLabelCell.alignment = { vertical: 'middle', horizontal: 'left' };
     fechaLabelCell.border = {
       top: THIN_BLACK,
@@ -395,8 +396,8 @@ export async function exportStyledExcelWorkbook(
 
     // Bordered Date box at bottom-right cell (Row +11, Col 4)
     const dateCell = sheet.getCell(`${c4}${baseRow + 11}`);
-    dateCell.value = formattedDate;
-    dateCell.font = { name: 'Calibri', size: 11, bold: false, color: { argb: 'FF000000' } };
+    dateCell.value = labelData.dateDisplay;
+    dateCell.font = { name: 'Calibri', size: 10.5, bold: false, color: { argb: 'FF000000' } };
     dateCell.alignment = { vertical: 'middle', horizontal: 'right' };
     dateCell.border = {
       top: THIN_BLACK,
@@ -408,11 +409,10 @@ export async function exportStyledExcelWorkbook(
     // Embed Logo PNG right-aligned in rows +1..+4 (0-indexed anchor)
     const baseCol0 = startCol1Based - 1;
     const baseRow0 = baseRow - 1;
-    // Right edge of col 4 is baseCol0 + 4. Offset left based on width (~145px per 20-width col)
-    const colSpanForLogo = Math.min(1.9, finalLogoW / 115);
-    const logoColAnchor = baseCol0 + 3.92 - colSpanForLogo;
-    const logoRowOffset = (settings.logoOffsetY ?? 0) * 0.18;
-    const logoRowCenterOffset = Math.max(0.15, (4 - finalLogoH / 20) / 2);
+    const colSpanForLogo = Math.min(1.85, finalLogoW / 108);
+    const logoColAnchor = baseCol0 + 3.9 - colSpanForLogo;
+    const logoRowOffset = (settings.logoOffsetY ?? 0) * 0.16;
+    const logoRowCenterOffset = Math.max(0.15, (4 - finalLogoH / 18) / 2);
 
     sheet.addImage(logoImageId, {
       tl: {
@@ -428,10 +428,10 @@ export async function exportStyledExcelWorkbook(
 
     // Embed Signature PNG inside FECHA Y FIRMA (rows +9..+11, col 2)
     if (signatureImageId !== null && finalSigW > 0 && finalSigH > 0) {
-      const sigRowOffset = (settings.signatureOffsetY ?? 0) * 0.16;
+      const sigRowOffset = (settings.signatureOffsetY ?? 0) * 0.14;
       const sigRowAnchor = Math.max(
         baseRow0 + 8.75,
-        baseRow0 + 9.05 + (3 - finalSigH / 22) / 2 + sigRowOffset
+        baseRow0 + 9.05 + (3 - finalSigH / 19) / 2 + sigRowOffset
       );
 
       sheet.addImage(signatureImageId, {
@@ -448,43 +448,51 @@ export async function exportStyledExcelWorkbook(
     }
   };
 
-  // Build rows and populate each label pair (14-row stride: 12 label rows + 2 blank spacer rows)
-  let renderedCount = 0;
-  for (let pairIdx = 0; pairIdx < rowPairs; pairIdx++) {
-    const baseRow = 1 + pairIdx * 14;
+  // Render pages of 8 labels (4 rows × 2 columns per A4 portrait page)
+  let currentRow = 1;
+  pages.forEach((pageLabels, pageIndex) => {
+    // Always lay out 4 row pairs per A4 page for consistent physical sticker geometry
+    for (let pairIdx = 0; pairIdx < 4; pairIdx++) {
+      const leftLabel = pageLabels[pairIdx * 2];
+      const rightLabel = pageLabels[pairIdx * 2 + 1];
+      const baseRow = currentRow;
 
-    // Set consistent row heights matching the original Excel template
-    sheet.getRow(baseRow).height = 20; // Title bar
-    sheet.getRow(baseRow + 1).height = 14; // Logo top
-    sheet.getRow(baseRow + 2).height = 16; // Logo mid
-    sheet.getRow(baseRow + 3).height = 18; // 100% REVISADAS
-    sheet.getRow(baseRow + 4).height = 14; // Logo bottom
-    sheet.getRow(baseRow + 5).height = 18; // PLANTA PRODUCTIVA
-    sheet.getRow(baseRow + 6).height = 18; // REF.
-    sheet.getRow(baseRow + 7).height = 18; // LOTE Nº
-    sheet.getRow(baseRow + 8).height = 16; // FECHA Y FIRMA
-    sheet.getRow(baseRow + 9).height = 18; // Signature
-    sheet.getRow(baseRow + 10).height = 18; // Signature
-    sheet.getRow(baseRow + 11).height = 18; // PIEZAS + Date box
+      // Consistent 12-row label heights (~170pt total = ~60mm)
+      sheet.getRow(baseRow).height = 17; // Title bar
+      sheet.getRow(baseRow + 1).height = 11; // Logo top
+      sheet.getRow(baseRow + 2).height = 13; // Logo mid
+      sheet.getRow(baseRow + 3).height = 14; // 100% REVISADAS
+      sheet.getRow(baseRow + 4).height = 11; // Logo bottom
+      sheet.getRow(baseRow + 5).height = 15; // PLANTA PRODUCTIVA
+      sheet.getRow(baseRow + 6).height = 16; // REF.
+      sheet.getRow(baseRow + 7).height = 15; // LOTE Nº
+      sheet.getRow(baseRow + 8).height = 13; // FECHA Y FIRMA
+      sheet.getRow(baseRow + 9).height = 15; // Signature
+      sheet.getRow(baseRow + 10).height = 15; // Signature
+      sheet.getRow(baseRow + 11).height = 15; // PIEZAS + Date box
 
-    // Spacer rows between pairs
-    if (pairIdx < rowPairs - 1) {
-      sheet.getRow(baseRow + 12).height = 10;
-      sheet.getRow(baseRow + 13).height = 10;
+      if (leftLabel) {
+        renderLabelBlock(baseRow, 1, leftLabel);
+      }
+      if (rightLabel) {
+        renderLabelBlock(baseRow, 6, rightLabel);
+      }
+
+      currentRow += 12;
+
+      // Equal vertical spacing between rows within the A4 page
+      if (pairIdx < 3) {
+        sheet.getRow(currentRow).height = 14;
+        sheet.getRow(currentRow + 1).height = 14;
+        currentRow += 2;
+      }
     }
 
-    // Left label (Columns A-D)
-    if (renderedCount < totalLabels) {
-      renderLabelBlock(baseRow, 1);
-      renderedCount++;
+    // Explicit page break after every 8-label A4 page (except the last page)
+    if (pageIndex < pages.length - 1) {
+      sheet.getRow(currentRow - 1).addPageBreak();
     }
-
-    // Right label (Columns F-I)
-    if (renderedCount < totalLabels) {
-      renderLabelBlock(baseRow, 6);
-      renderedCount++;
-    }
-  }
+  });
 
   // Write binary .xlsx and trigger browser download
   const buffer = await workbook.xlsx.writeBuffer();
@@ -493,11 +501,56 @@ export async function exportStyledExcelWorkbook(
   });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
-  const safeRef = reference.name.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 42);
   link.href = url;
-  link.download = `ETIQUETTES_${safeRef}.xlsx`;
+  link.download = downloadFileName;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
+}
+
+/**
+ * Exports a single-reference 8-label (2×4) A4 portrait Excel workbook.
+ */
+export async function exportStyledExcelWorkbook(
+  reference: ReferenceItem,
+  settings: SheetSettings
+): Promise<void> {
+  const formattedDate = formatLabelDate(settings.dateISO, settings.dateFormat);
+  const count = settings.labelsPerSheet || LABELS_PER_A4_PAGE;
+  const labels: PrintableLabelData[] = Array.from({ length: count }, () => ({
+    name: reference.name,
+    quantity: reference.quantity,
+    lotNumber: settings.lotNumber,
+    dateDisplay: formattedDate,
+    plantName: settings.plantName,
+  }));
+
+  const safeRef = reference.name.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 42);
+  await buildAndDownloadStyledWorkbook(labels, settings, `ETIQUETTES_${safeRef}.xlsx`);
+}
+
+/**
+ * Exports an imported multi-record batch into a multi-page A4 portrait Excel workbook
+ * with exactly 8 labels (2 columns × 4 rows) per A4 page.
+ */
+export async function exportBatchStyledExcelWorkbook(
+  records: ImportedLabelRecord[],
+  settings: SheetSettings,
+  sourceFileName?: string
+): Promise<void> {
+  const defaultDate = formatLabelDate(settings.dateISO, settings.dateFormat);
+  const labels: PrintableLabelData[] = records.map((rec) => ({
+    name: rec.name,
+    quantity: rec.quantity,
+    lotNumber: rec.lotNumber || settings.lotNumber,
+    dateDisplay: rec.dateDisplay || defaultDate,
+    plantName: rec.plantName || settings.plantName,
+  }));
+
+  const baseName = sourceFileName
+    ? sourceFileName.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 32)
+    : `BATCH_${records.length}_LABELS`;
+
+  await buildAndDownloadStyledWorkbook(labels, settings, `ETIQUETTES_${baseName}.xlsx`);
 }

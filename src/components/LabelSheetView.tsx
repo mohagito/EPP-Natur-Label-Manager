@@ -1,7 +1,29 @@
-import React, { useMemo, useState } from 'react';
-import { Search, X, Download, AlertCircle } from 'lucide-react';
-import { ReferenceItem, SheetSettings } from '../types';
-import { exportStyledExcelWorkbook } from '../utils/excelExport';
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  Search,
+  X,
+  Download,
+  Upload,
+  Printer,
+  AlertCircle,
+  FileSpreadsheet,
+  Layers,
+} from 'lucide-react';
+import { ImportedLabelRecord, ReferenceItem, SheetSettings } from '../types';
+import {
+  exportBatchStyledExcelWorkbook,
+  exportStyledExcelWorkbook,
+} from '../utils/excelExport';
+import {
+  exportBatchA4Pdf,
+  exportSingleReferenceA4Pdf,
+} from '../utils/pdfExport';
+import {
+  downloadSample16RecordExcel,
+  importExcelLabelFile,
+  LABELS_PER_A4_PAGE,
+  paginateLabels,
+} from '../utils/excelImport';
 import { LabelCard } from './LabelCard';
 
 interface LabelSheetViewProps {
@@ -11,6 +33,15 @@ interface LabelSheetViewProps {
   onSelectRef: (id: string) => void;
   onUpdateQuantity: (id: string, quantity: number | null) => void;
   onUpdateSettings: (patch: Partial<SheetSettings>) => void;
+}
+
+interface RenderSlot {
+  key: string;
+  name: string;
+  quantity: number | null;
+  lotNumberOverride?: string;
+  dateDisplayOverride?: string;
+  plantNameOverride?: string;
 }
 
 export const LabelSheetView: React.FC<LabelSheetViewProps> = ({
@@ -23,6 +54,14 @@ export const LabelSheetView: React.FC<LabelSheetViewProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [isExportingExcel, setIsExportingExcel] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [isImportingExcel, setIsImportingExcel] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importedRecords, setImportedRecords] = useState<ImportedLabelRecord[] | null>(null);
+  const [importedFileName, setImportedFileName] = useState<string>('');
+  const [viewMode, setViewMode] = useState<'single' | 'batch'>('single');
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const filteredReferences = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -41,24 +80,111 @@ export const LabelSheetView: React.FC<LabelSheetViewProps> = ({
     }
   };
 
+  const handleSelectSidebarRef = (id: string) => {
+    onSelectRef(id);
+    setViewMode('single');
+  };
+
+  const handleImportFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setImportError(null);
+    setIsImportingExcel(true);
+    try {
+      const result = await importExcelLabelFile(file, references, settings);
+      setImportedRecords(result.records);
+      setImportedFileName(result.fileName);
+      setViewMode('batch');
+    } catch (err) {
+      setImportError(
+        err instanceof Error ? err.message : 'Could not import this Excel file.'
+      );
+    } finally {
+      setIsImportingExcel(false);
+    }
+  };
+
+  const handleClearImport = () => {
+    setImportedRecords(null);
+    setImportedFileName('');
+    setImportError(null);
+    setViewMode('single');
+  };
+
   const handleExportExcel = async () => {
     if (isExportingExcel) return;
     setIsExportingExcel(true);
     try {
-      await exportStyledExcelWorkbook(selectedRef, settings);
+      if (viewMode === 'batch' && importedRecords && importedRecords.length > 0) {
+        await exportBatchStyledExcelWorkbook(importedRecords, settings, importedFileName);
+      } else {
+        await exportStyledExcelWorkbook(selectedRef, settings);
+      }
     } finally {
       setIsExportingExcel(false);
     }
   };
 
-  const labelSlots = useMemo(
-    () => Array.from({ length: settings.labelsPerSheet }, (_, i) => i),
-    [settings.labelsPerSheet]
-  );
+  const handleExportPdf = async () => {
+    if (isExportingPdf) return;
+    setImportError(null);
+    setIsExportingPdf(true);
+    try {
+      if (viewMode === 'batch' && importedRecords && importedRecords.length > 0) {
+        await exportBatchA4Pdf(importedRecords, settings, importedFileName);
+      } else {
+        await exportSingleReferenceA4Pdf(selectedRef, settings);
+      }
+    } catch (err) {
+      setImportError(
+        err instanceof Error ? err.message : 'Could not generate A4 PDF.'
+      );
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  const handleDownloadSample = async () => {
+    try {
+      await downloadSample16RecordExcel(settings);
+    } catch (err) {
+      setImportError(
+        err instanceof Error ? err.message : 'Could not generate sample Excel file.'
+      );
+    }
+  };
+
+  const isBatchActive = viewMode === 'batch' && importedRecords !== null && importedRecords.length > 0;
+
+  const pages: RenderSlot[][] = useMemo(() => {
+    if (isBatchActive && importedRecords) {
+      return paginateLabels(importedRecords, LABELS_PER_A4_PAGE).map((pageRecords) =>
+        pageRecords.map((rec) => ({
+          key: rec.id,
+          name: rec.name,
+          quantity: rec.quantity,
+          lotNumberOverride: rec.lotNumber,
+          dateDisplayOverride: rec.dateDisplay,
+          plantNameOverride: rec.plantName,
+        }))
+      );
+    }
+
+    // Single-reference mode: exact 8 identical labels (2 columns × 4 rows) on 1 A4 portrait sheet
+    return [
+      Array.from({ length: LABELS_PER_A4_PAGE }, (_, slotIndex) => ({
+        key: `single-${selectedRef.id}-${slotIndex}`,
+        name: selectedRef.name,
+        quantity: selectedRef.quantity,
+      })),
+    ];
+  }, [isBatchActive, importedRecords, selectedRef]);
 
   return (
     <div className="flex flex-col lg:flex-row lg:h-[calc(100vh-57px)] lg:overflow-hidden print:block print:h-auto print:overflow-visible">
-      {/* Left Sidebar: Clean Reference Search & List Only */}
+      {/* Left Sidebar: Clean Reference Search & List */}
       <aside className="no-print w-full lg:w-[348px] shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col lg:h-full">
         <div className="p-3.5 border-b border-slate-200">
           <div className="relative">
@@ -103,7 +229,7 @@ export const LabelSheetView: React.FC<LabelSheetViewProps> = ({
             </div>
           ) : (
             filteredReferences.map((item) => {
-              const isSelected = item.id === selectedRef.id;
+              const isSelected = !isBatchActive && item.id === selectedRef.id;
               const hasQty = item.quantity !== null && item.quantity > 0;
               return (
                 <button
@@ -111,7 +237,7 @@ export const LabelSheetView: React.FC<LabelSheetViewProps> = ({
                   type="button"
                   role="option"
                   aria-selected={isSelected}
-                  onClick={() => onSelectRef(item.id)}
+                  onClick={() => handleSelectSidebarRef(item.id)}
                   className={`w-full text-left px-4 py-2.5 flex items-center justify-between gap-3 transition-colors cursor-pointer ${
                     isSelected
                       ? 'bg-blue-50 text-blue-950'
@@ -148,49 +274,152 @@ export const LabelSheetView: React.FC<LabelSheetViewProps> = ({
         </div>
       </aside>
 
-      {/* Main Viewport: Clean Header + Label Sheet Preview */}
-      <main className="flex-1 lg:h-full bg-slate-100/90 p-5 sm:p-8 overflow-y-auto print:bg-white print:p-0 print:overflow-visible">
-        <div className="max-w-[1040px] mx-auto space-y-5 print:max-w-none print:space-y-0">
-          {/* Clean Action Bar: Active Reference + Lot/Date + Export Excel */}
-          <div className="no-print flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <h1 className="text-base font-semibold text-slate-900 truncate min-w-0">
-              {selectedRef.name}
-            </h1>
+      {/* Main Viewport: Clean Action Bar + Exact A4 Portrait (210mm × 297mm) Print Preview */}
+      <main className="flex-1 lg:h-full bg-slate-100/90 p-4 sm:p-6 overflow-y-auto print:bg-white print:p-0 print:overflow-visible">
+        <div className="max-w-[900px] mx-auto space-y-4 print:max-w-none print:space-y-0">
+          {/* Hidden Excel File Input */}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".xlsx,.csv"
+            onChange={handleImportFileChange}
+            aria-label="Import Excel file"
+            className="hidden"
+          />
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <label className="inline-flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 h-9 text-xs text-slate-500">
-                <span>Lote</span>
+          {/* Top Action Bar */}
+          <div className="no-print flex flex-col gap-3">
+            <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+              <h1 className="text-base font-semibold text-slate-900 truncate min-w-0">
+                {isBatchActive
+                  ? `${importedFileName} (${importedRecords?.length ?? 0} labels · ${pages.length} A4 ${
+                      pages.length === 1 ? 'page' : 'pages'
+                    })`
+                  : selectedRef.name}
+              </h1>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <label className="inline-flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 h-9 text-xs text-slate-500">
+                  <span>Lote</span>
+                  <input
+                    type="text"
+                    value={settings.lotNumber}
+                    onChange={(e) => onUpdateSettings({ lotNumber: e.target.value })}
+                    aria-label="Lote number"
+                    className="w-14 font-mono tabular-nums text-slate-900 focus:outline-none"
+                  />
+                </label>
+
                 <input
-                  type="text"
-                  value={settings.lotNumber}
-                  onChange={(e) => onUpdateSettings({ lotNumber: e.target.value })}
-                  aria-label="Lote number"
-                  className="w-16 font-mono tabular-nums text-slate-900 focus:outline-none"
+                  type="date"
+                  value={settings.dateISO}
+                  onChange={(e) => onUpdateSettings({ dateISO: e.target.value })}
+                  aria-label="Label date"
+                  className="h-9 px-2.5 text-xs font-mono tabular-nums bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-blue-600"
                 />
-              </label>
 
-              <input
-                type="date"
-                value={settings.dateISO}
-                onChange={(e) => onUpdateSettings({ dateISO: e.target.value })}
-                aria-label="Label date"
-                className="h-9 px-2.5 text-xs font-mono tabular-nums bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-blue-600"
-              />
+                <button
+                  type="button"
+                  disabled={isImportingExcel}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3 h-9 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{isImportingExcel ? 'Importing...' : 'Import Excel'}</span>
+                </button>
 
-              <button
-                type="button"
-                disabled={isExportingExcel}
-                onClick={handleExportExcel}
-                className="inline-flex items-center gap-1.5 px-4 h-9 text-xs font-medium text-white bg-emerald-700 rounded-lg hover:bg-emerald-800 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>{isExportingExcel ? 'Exporting Excel...' : 'Export Excel (.xlsx)'}</span>
-              </button>
+                <button
+                  type="button"
+                  disabled={isExportingPdf}
+                  onClick={handleExportPdf}
+                  className="inline-flex items-center gap-1.5 px-3.5 h-9 text-xs font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>{isExportingPdf ? 'Generating PDF...' : 'Print / PDF (A4)'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isExportingExcel}
+                  onClick={handleExportExcel}
+                  className="inline-flex items-center gap-1.5 px-3.5 h-9 text-xs font-medium text-white bg-emerald-700 rounded-lg hover:bg-emerald-800 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{isExportingExcel ? 'Exporting...' : 'Export Excel (.xlsx)'}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Compact Paper Spec & Sample / Batch Status Strip */}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 bg-white border border-slate-200 rounded-lg px-3.5 py-2">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span className="font-medium text-slate-800">
+                  A4 Portrait (210 × 297 mm) · 2 × 4 Stickers (8 / page)
+                </span>
+                <span className="text-slate-500">
+                  Sticker cell: 105 × 74.25 mm · Print at 100% / Actual Size
+                </span>
+              </div>
+
+              <div className="flex items-center gap-3">
+                {importedRecords && importedRecords.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setViewMode((prev) => (prev === 'batch' ? 'single' : 'batch'))
+                      }
+                      className="inline-flex items-center gap-1 font-medium text-blue-700 hover:underline cursor-pointer"
+                    >
+                      <Layers className="w-3.5 h-3.5" />
+                      <span>
+                        {isBatchActive
+                          ? 'Switch to Single Reference'
+                          : `View Imported Batch (${importedRecords.length})`}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleClearImport}
+                      className="text-slate-500 hover:text-red-600 font-medium cursor-pointer"
+                    >
+                      Clear Import
+                    </button>
+                  </>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleDownloadSample}
+                  className="inline-flex items-center gap-1 font-medium text-emerald-700 hover:underline cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  <span>Sample 16-Record Excel</span>
+                </button>
+              </div>
             </div>
           </div>
 
-          {/* Prompt Banner only if Selected Reference Has No Saved Quantity Yet */}
-          {(selectedRef.quantity === null || selectedRef.quantity <= 0) && (
+          {/* Import Error Banner */}
+          {importError && (
+            <div className="no-print bg-red-50 border border-red-200 rounded-lg px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-red-900">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+                <span>{importError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setImportError(null)}
+                aria-label="Dismiss error"
+                className="text-red-600 hover:text-red-900 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {/* Prompt Banner only in Single Mode if Selected Reference Has No Saved Quantity Yet */}
+          {!isBatchActive && (selectedRef.quantity === null || selectedRef.quantity <= 0) && (
             <div className="no-print bg-amber-50 border border-amber-200 rounded-lg px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-xs text-amber-950">
                 <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
@@ -211,23 +440,52 @@ export const LabelSheetView: React.FC<LabelSheetViewProps> = ({
             </div>
           )}
 
-          {/* Crisp 8-Label Sheet Preview (2x4) */}
-          <div className="print-sheet-wrapper bg-white border border-slate-200/90 shadow-xs p-5 sm:p-7">
-            <div
-              className={`print-grid grid gap-x-6 gap-y-5 ${
-                settings.labelsPerSheet === 1
-                  ? 'grid-cols-1 max-w-[480px] mx-auto print:max-w-[140mm]'
-                  : 'grid-cols-1 md:grid-cols-2 print:grid-cols-2'
-              }`}
-            >
-              {labelSlots.map((slotIndex) => (
-                <LabelCard
-                  key={slotIndex}
-                  reference={selectedRef}
-                  settings={settings}
-                />
-              ))}
-            </div>
+          {/* True Physical A4 Portrait (210mm × 297mm) Sheet Stack — 2 Columns × 4 Rows per Page */}
+          <div className="print-pages-stack space-y-6 overflow-x-auto pb-4 print:overflow-visible print:space-y-0 print:pb-0">
+            {pages.map((pageSlots, pageIdx) => {
+              const startNum = pageIdx * LABELS_PER_A4_PAGE + 1;
+              const endNum = startNum + pageSlots.length - 1;
+              return (
+                <div key={`a4-page-${pageIdx}`} className="a4-sheet-frame space-y-2 print:space-y-0">
+                  {/* On-Screen Page Label (Hidden When Printing) */}
+                  <div className="no-print flex items-center justify-between px-1 text-xs text-slate-500 max-w-[210mm] mx-auto">
+                    <span className="font-medium text-slate-700">
+                      Page {pageIdx + 1} of {pages.length}
+                    </span>
+                    <span className="font-mono tabular-nums">
+                      Labels {startNum}–{endNum} · 2 × 4 A4 Portrait
+                    </span>
+                  </div>
+
+                  {/* Exact 210mm × 297mm A4 Portrait Sheet */}
+                  <div
+                    className="a4-sheet-page border border-slate-300 shadow-sm print:border-none print:shadow-none"
+                    data-a4-page={pageIdx + 1}
+                  >
+                    {Array.from({ length: LABELS_PER_A4_PAGE }, (_, slotIdx) => {
+                      const slot = pageSlots[slotIdx];
+                      return (
+                        <div
+                          key={`page-${pageIdx}-slot-${slotIdx}`}
+                          className="a4-sticker-cell a4-sticker-cell-guides"
+                          data-slot={slotIdx + 1}
+                        >
+                          {slot && (
+                            <LabelCard
+                              reference={{ name: slot.name, quantity: slot.quantity }}
+                              settings={settings}
+                              lotNumberOverride={slot.lotNumberOverride}
+                              dateDisplayOverride={slot.dateDisplayOverride}
+                              plantNameOverride={slot.plantNameOverride}
+                            />
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       </main>

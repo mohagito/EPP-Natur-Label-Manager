@@ -142,7 +142,13 @@ export function loadSettings(): SheetSettings {
     const raw = localStorage.getItem(STORAGE_KEYS.SETTINGS);
     if (!raw) return DEFAULT_SETTINGS;
     const parsed = JSON.parse(raw);
-    return { ...DEFAULT_SETTINGS, ...parsed, labelsPerSheet: 8 };
+    return {
+      ...DEFAULT_SETTINGS,
+      ...parsed,
+      labelsPerSheet: 8,
+      signatureMode: 'default',
+      customSignatureDataUrl: null,
+    };
   } catch {
     return DEFAULT_SETTINGS;
   }
