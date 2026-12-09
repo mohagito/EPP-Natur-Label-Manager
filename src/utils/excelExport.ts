@@ -144,7 +144,7 @@ export async function exportStyledExcelWorkbook(
     views: [{ showGridLines: true }],
     pageSetup: {
       paperSize: 9, // A4
-      orientation: 'landscape',
+      orientation: settings.labelsPerSheet >= 8 ? 'portrait' : 'landscape',
       fitToPage: true,
       fitToWidth: 1,
       fitToHeight: 1,

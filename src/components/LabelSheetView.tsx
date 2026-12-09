@@ -211,7 +211,7 @@ export const LabelSheetView: React.FC<LabelSheetViewProps> = ({
             </div>
           )}
 
-          {/* Crisp 6-Label Sheet Preview */}
+          {/* Crisp 8-Label Sheet Preview (2x4) */}
           <div className="print-sheet-wrapper bg-white border border-slate-200/90 shadow-xs p-5 sm:p-7">
             <div
               className={`print-grid grid gap-x-6 gap-y-5 ${

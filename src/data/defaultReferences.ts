@@ -94,7 +94,7 @@ export const DEFAULT_SETTINGS: SheetSettings = {
   lotNumber: '55/11',
   dateISO: '2026-11-28',
   dateFormat: 'MM/DD/YYYY',
-  labelsPerSheet: 6,
+  labelsPerSheet: 8,
   signatureMode: 'default',
   customSignatureDataUrl: null,
   customLogoDataUrl: null,
@@ -142,7 +142,7 @@ export function loadSettings(): SheetSettings {
     const raw = localStorage.getItem(STORAGE_KEYS.SETTINGS);
     if (!raw) return DEFAULT_SETTINGS;
     const parsed = JSON.parse(raw);
-    return { ...DEFAULT_SETTINGS, ...parsed };
+    return { ...DEFAULT_SETTINGS, ...parsed, labelsPerSheet: 8 };
   } catch {
     return DEFAULT_SETTINGS;
   }

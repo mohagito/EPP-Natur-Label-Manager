@@ -7,7 +7,7 @@ export interface ReferenceItem {
 
 export type DateFormatOption = 'MM/DD/YYYY' | 'DD/MM/YYYY' | 'YYYY-MM-DD';
 
-export type LabelsPerSheet = 6 | 4 | 2 | 1;
+export type LabelsPerSheet = 8 | 6 | 4 | 2 | 1;
 
 export type SignatureMode = 'default' | 'custom' | 'none';
 
