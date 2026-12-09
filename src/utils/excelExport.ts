@@ -259,32 +259,25 @@ export async function exportStyledExcelWorkbook(
     titleCell.value = reference.name;
     titleCell.font = { name: 'Calibri', size: 12, bold: true, color: { argb: 'FF000000' } };
     titleCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 0 };
-    for (let cOffset = 0; cOffset < 4; cOffset++) {
-      sheet.getCell(baseRow, startCol1Based + cOffset).border = {
-        top: THIN_BLACK,
-        bottom: THIN_BLACK,
-        left: cOffset === 0 ? THIN_BLACK : undefined,
-        right: cOffset === 3 ? THIN_BLACK : undefined,
-      };
-    }
+    titleCell.border = {
+      top: THIN_BLACK,
+      bottom: THIN_BLACK,
+      left: THIN_BLACK,
+      right: THIN_BLACK,
+    };
 
-    // Rows +1..+4: 100% REVISADAS + Logo area
-    sheet.mergeCells(`${c1}${baseRow + 2}:${c2}${baseRow + 3}`);
-    const revCell = sheet.getCell(`${c1}${baseRow + 2}`);
+    // Rows +1..+4: 100% REVISADAS + Logo area (single merged banner box for unbroken outer borders)
+    sheet.mergeCells(`${c1}${baseRow + 1}:${c4}${baseRow + 4}`);
+    const revCell = sheet.getCell(`${c1}${baseRow + 1}`);
     revCell.value = settings.inspectionHeader;
     revCell.font = { name: 'Calibri', size: 15, bold: false, color: { argb: 'FF000000' } };
     revCell.alignment = { vertical: 'middle', horizontal: 'left' };
-
-    for (let rOffset = 1; rOffset <= 4; rOffset++) {
-      const r = baseRow + rOffset;
-      for (let cOffset = 0; cOffset < 4; cOffset++) {
-        sheet.getCell(r, startCol1Based + cOffset).border = {
-          left: cOffset === 0 ? THIN_BLACK : undefined,
-          right: cOffset === 3 ? THIN_BLACK : undefined,
-          bottom: rOffset === 4 ? THIN_BLACK : undefined,
-        };
-      }
-    }
+    revCell.border = {
+      top: THIN_BLACK,
+      bottom: THIN_BLACK,
+      left: THIN_BLACK,
+      right: THIN_BLACK,
+    };
 
     // Row +5: PLANTA PRODUCTIVA | TANGER
     const plantLabelCell = sheet.getCell(`${c1}${baseRow + 5}`);
@@ -303,14 +296,12 @@ export async function exportStyledExcelWorkbook(
     plantValCell.value = settings.plantName;
     plantValCell.font = { name: 'Calibri', size: 12, bold: false, color: { argb: 'FF000000' } };
     plantValCell.alignment = { vertical: 'middle', horizontal: 'left' };
-    for (let cOffset = 1; cOffset < 4; cOffset++) {
-      sheet.getCell(baseRow + 5, startCol1Based + cOffset).border = {
-        top: THIN_BLACK,
-        bottom: THIN_BLACK,
-        left: cOffset === 1 ? THIN_BLACK : undefined,
-        right: cOffset === 3 ? THIN_BLACK : undefined,
-      };
-    }
+    plantValCell.border = {
+      top: THIN_BLACK,
+      bottom: THIN_BLACK,
+      left: THIN_BLACK,
+      right: THIN_BLACK,
+    };
 
     // Row +6: REF. | Reference Name
     const refLabelCell = sheet.getCell(`${c1}${baseRow + 6}`);
@@ -329,14 +320,12 @@ export async function exportStyledExcelWorkbook(
     refValCell.value = reference.name;
     refValCell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF000000' } };
     refValCell.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
-    for (let cOffset = 1; cOffset < 4; cOffset++) {
-      sheet.getCell(baseRow + 6, startCol1Based + cOffset).border = {
-        top: THIN_BLACK,
-        bottom: THIN_BLACK,
-        left: cOffset === 1 ? THIN_BLACK : undefined,
-        right: cOffset === 3 ? THIN_BLACK : undefined,
-      };
-    }
+    refValCell.border = {
+      top: THIN_BLACK,
+      bottom: THIN_BLACK,
+      left: THIN_BLACK,
+      right: THIN_BLACK,
+    };
 
     // Row +7: LOTE Nº | Lot Number
     const lotLabelCell = sheet.getCell(`${c1}${baseRow + 7}`);
@@ -355,31 +344,33 @@ export async function exportStyledExcelWorkbook(
     lotValCell.value = settings.lotNumber;
     lotValCell.font = { name: 'Calibri', size: 11.5, bold: false, color: { argb: 'FF000000' } };
     lotValCell.alignment = { vertical: 'middle', horizontal: 'left' };
-    for (let cOffset = 1; cOffset < 4; cOffset++) {
-      sheet.getCell(baseRow + 7, startCol1Based + cOffset).border = {
-        top: THIN_BLACK,
-        bottom: THIN_BLACK,
-        left: cOffset === 1 ? THIN_BLACK : undefined,
-        right: cOffset === 3 ? THIN_BLACK : undefined,
-      };
-    }
+    lotValCell.border = {
+      top: THIN_BLACK,
+      bottom: THIN_BLACK,
+      left: THIN_BLACK,
+      right: THIN_BLACK,
+    };
 
     // Rows +8..+11: Bottom Quantity (left) + FECHA Y FIRMA + Signature + Bordered Date cell (right)
     for (let rOffset = 8; rOffset <= 11; rOffset++) {
       const r = baseRow + rOffset;
       sheet.getCell(r, startCol1Based).border = {
+        top: rOffset === 8 ? THIN_BLACK : undefined,
         left: THIN_BLACK,
         right: THIN_BLACK,
         bottom: rOffset === 11 ? THIN_BLACK : undefined,
       };
-      sheet.getCell(r, startCol1Based + 1).border = {
-        left: THIN_BLACK,
-        bottom: rOffset === 11 ? THIN_BLACK : undefined,
-      };
-      sheet.getCell(r, startCol1Based + 2).border = {
-        bottom: rOffset === 11 ? THIN_BLACK : undefined,
-      };
+      if (rOffset > 8) {
+        sheet.getCell(r, startCol1Based + 1).border = {
+          left: THIN_BLACK,
+          bottom: rOffset === 11 ? THIN_BLACK : undefined,
+        };
+        sheet.getCell(r, startCol1Based + 2).border = {
+          bottom: rOffset === 11 ? THIN_BLACK : undefined,
+        };
+      }
       sheet.getCell(r, startCol1Based + 3).border = {
+        top: rOffset === 8 ? THIN_BLACK : undefined,
         right: THIN_BLACK,
         bottom: rOffset === 11 ? THIN_BLACK : undefined,
       };
@@ -391,12 +382,16 @@ export async function exportStyledExcelWorkbook(
     qtyCell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF000000' } };
     qtyCell.alignment = { vertical: 'middle', horizontal: 'center' };
 
-    // FECHA Y FIRMA header at Row +8, Col 2
+    // FECHA Y FIRMA header at Row +8, Col 2..3
     sheet.mergeCells(`${c2}${baseRow + 8}:${c3}${baseRow + 8}`);
     const fechaLabelCell = sheet.getCell(`${c2}${baseRow + 8}`);
     fechaLabelCell.value = 'FECHA Y FIRMA';
     fechaLabelCell.font = { name: 'Calibri', size: 10.5, bold: false, color: { argb: 'FF000000' } };
     fechaLabelCell.alignment = { vertical: 'middle', horizontal: 'left' };
+    fechaLabelCell.border = {
+      top: THIN_BLACK,
+      left: THIN_BLACK,
+    };
 
     // Bordered Date box at bottom-right cell (Row +11, Col 4)
     const dateCell = sheet.getCell(`${c4}${baseRow + 11}`);
