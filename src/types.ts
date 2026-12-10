@@ -35,6 +35,7 @@ export interface ImportedLabelRecord {
   rowNumber: number;
   name: string;
   quantity: number | null;
+  category?: string;
   lotNumber?: string;
   dateISO?: string;
   dateDisplay?: string;

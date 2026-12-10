@@ -43,6 +43,7 @@ interface RenderSlot {
   key: string;
   name: string;
   quantity: number | null;
+  category?: string;
   lotNumberOverride?: string;
   dateDisplayOverride?: string;
   plantNameOverride?: string;
@@ -244,6 +245,7 @@ export const LabelSheetView: React.FC<LabelSheetViewProps> = ({
           key: rec.id,
           name: rec.name,
           quantity: rec.quantity,
+          category: rec.category,
           lotNumberOverride: rec.lotNumber,
           dateDisplayOverride: rec.dateDisplay,
           plantNameOverride: rec.plantName,
@@ -257,6 +259,7 @@ export const LabelSheetView: React.FC<LabelSheetViewProps> = ({
         key: `single-${selectedRef.id}-${slotIndex}`,
         name: selectedRef.name,
         quantity: selectedRef.quantity,
+        category: selectedRef.category,
       })),
     ];
   }, [isBatchActive, importedRecords, selectedRef]);
@@ -645,7 +648,11 @@ export const LabelSheetView: React.FC<LabelSheetViewProps> = ({
                         >
                           {slot && (
                             <LabelCard
-                              reference={{ name: slot.name, quantity: slot.quantity }}
+                              reference={{
+                                name: slot.name,
+                                quantity: slot.quantity,
+                                category: slot.category,
+                              }}
                               settings={settings}
                               lotNumberOverride={slot.lotNumberOverride}
                               dateDisplayOverride={slot.dateDisplayOverride}

@@ -1,15 +1,20 @@
 import React from 'react';
 import { ReferenceItem, SheetSettings } from '../types';
-import { formatLabelDate } from '../data/defaultReferences';
+import {
+  formatLabelDate,
+  shouldInvertTitleBanner,
+  shouldShowInspectionHeader,
+  shouldShowL460Symbol,
+} from '../data/defaultReferences';
 import {
   getLogoClarityClass,
   getOffsetYClass,
   getSignatureDarknessClass,
 } from '../utils/imageUpload';
-import { EppNaturLogo, SignatureGraphic } from './EppAssets';
+import { EppNaturLogo, L460SafetySymbol, SignatureGraphic } from './EppAssets';
 
 interface LabelCardProps {
-  reference: Pick<ReferenceItem, 'name' | 'quantity'>;
+  reference: Pick<ReferenceItem, 'name' | 'quantity' | 'category'>;
   settings: SheetSettings;
   lotNumberOverride?: string;
   dateDisplayOverride?: string;
@@ -42,6 +47,9 @@ export const LabelCard: React.FC<LabelCardProps> = ({
       : settings.plantName;
 
   const hasQty = reference.quantity !== null && reference.quantity > 0;
+  const showInspectionHeader = shouldShowInspectionHeader(reference.category);
+  const showL460Symbol = shouldShowL460Symbol(reference.category);
+  const invertTitleBanner = shouldInvertTitleBanner(reference.category, reference.name);
 
   const logoClasses = `h-[13.2mm] max-w-[38mm] ${getOffsetYClass(settings.logoOffsetY)} ${
     settings.customLogoDataUrl ? getLogoClarityClass(settings.logoClarity) : ''
@@ -58,14 +66,18 @@ export const LabelCard: React.FC<LabelCardProps> = ({
   return (
     <div className="qc-label-card a4-label-artwork font-label bg-white text-black border-[1.2px] border-black flex flex-col select-none">
       {/* Row 1: Top Reference Title Banner (6.5mm) */}
-      <div className="h-[6.5mm] shrink-0 border-b border-black px-[2mm] flex items-center font-bold tracking-tight text-[9pt] leading-none uppercase truncate">
+      <div
+        className={`h-[6.5mm] shrink-0 border-b border-black px-[2mm] flex items-center font-bold tracking-tight text-[9pt] leading-none uppercase truncate ${
+          invertTitleBanner ? 'bg-black text-white' : 'bg-white text-black'
+        }`}
+      >
         <span className="truncate">{reference.name}</span>
       </div>
 
       {/* Row 2: 100% REVISADAS + Orange E.P.P. Natur Logo (16mm) */}
       <div className="h-[16mm] shrink-0 border-b border-black px-[2mm] py-[0.8mm] flex items-center justify-between gap-[2mm] overflow-hidden">
         <div className="text-[12.5pt] font-normal tracking-tight leading-none text-black shrink-0">
-          {settings.inspectionHeader}
+          {showInspectionHeader ? settings.inspectionHeader : ''}
         </div>
         <EppNaturLogo
           customLogoDataUrl={settings.customLogoDataUrl}
@@ -120,20 +132,27 @@ export const LabelCard: React.FC<LabelCardProps> = ({
           </div>
         </div>
 
-        {/* Right cell: FECHA Y FIRMA top, Signature centered middle-left, Date box bottom-right */}
-        <div className="flex flex-col justify-between min-w-0">
-          <div className="px-[2mm] pt-[0.8mm] text-[8pt] font-normal leading-none">
-            FECHA Y FIRMA
-          </div>
-          <div className="flex items-end justify-between flex-1 min-h-0 gap-[1mm]">
-            <div className="px-[2mm] pb-[1.5mm] flex items-center justify-center flex-1 min-w-0 h-full">
+        {/* Right cell: FECHA Y FIRMA + Signature (left), optional L460 Symbol above Bordered Date Box (right) */}
+        <div className="flex min-w-0 h-full">
+          <div className="flex-1 min-w-0 flex flex-col justify-between">
+            <div className="px-[2mm] pt-[0.8mm] text-[8pt] font-normal leading-none whitespace-nowrap">
+              FECHA Y FIRMA
+            </div>
+            <div className="px-[2mm] pb-[1.5mm] flex items-center justify-center flex-1 min-h-0">
               <SignatureGraphic
                 mode={settings.signatureMode}
                 customSignatureDataUrl={settings.customSignatureDataUrl}
                 className={signatureClasses}
               />
             </div>
-            <div className="border-t border-l border-black px-[2mm] py-[0.8mm] min-w-[42%] shrink-0 text-right text-[9pt] tabular-nums leading-none">
+          </div>
+          <div className="w-[42%] shrink-0 flex flex-col justify-end">
+            {showL460Symbol && (
+              <div className="flex-1 min-h-0 flex items-center justify-center px-[1mm] py-[0.8mm]">
+                <L460SafetySymbol className="h-[11.2mm]" />
+              </div>
+            )}
+            <div className="border-t border-l border-black px-[2mm] py-[0.8mm] w-full text-right text-[9pt] tabular-nums leading-none">
               {formattedDate || '\u00A0'}
             </div>
           </div>

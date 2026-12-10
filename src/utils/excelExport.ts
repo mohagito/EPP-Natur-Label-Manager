@@ -1,6 +1,12 @@
 import ExcelJS from 'exceljs';
 import { ImportedLabelRecord, ReferenceItem, SheetSettings } from '../types';
-import { formatLabelDate } from '../data/defaultReferences';
+import {
+  formatLabelDate,
+  shouldInvertTitleBanner,
+  shouldShowInspectionHeader,
+  shouldShowL460Symbol,
+} from '../data/defaultReferences';
+import { L460_SYMBOL_SVG } from '../components/EppAssets';
 import { LABELS_PER_A4_PAGE, paginateLabels } from './excelImport';
 
 const DEFAULT_LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="660" height="228" viewBox="0 0 220 76" fill="none">
@@ -41,6 +47,7 @@ interface RenderedPng {
 interface PrintableLabelData {
   name: string;
   quantity: number | null;
+  category?: string;
   lotNumber: string;
   dateDisplay: string;
   plantName: string;
@@ -129,6 +136,12 @@ const WHITE_FILL: ExcelJS.Fill = {
   fgColor: { argb: 'FFFFFFFF' },
 };
 
+const BLACK_FILL: ExcelJS.Fill = {
+  type: 'pattern',
+  pattern: 'solid',
+  fgColor: { argb: 'FF000000' },
+};
+
 async function buildAndDownloadStyledWorkbook(
   labels: PrintableLabelData[],
   settings: SheetSettings,
@@ -184,9 +197,13 @@ async function buildAndDownloadStyledWorkbook(
     { key: 'I', width: 19 },
   ];
 
-  // Prepare crisp embedded PNGs for logo and signature
-  const logoPng = await prepareLogoPng(settings);
-  const signaturePng = await prepareSignaturePng(settings);
+  // Prepare crisp embedded PNGs for logo, signature, and L460 symbol (if needed)
+  const needsL460Symbol = labels.some((l) => shouldShowL460Symbol(l.category));
+  const [logoPng, signaturePng, l460SymbolPng] = await Promise.all([
+    prepareLogoPng(settings),
+    prepareSignaturePng(settings),
+    needsL460Symbol ? renderSourceToPng(svgToDataUrl(L460_SYMBOL_SVG), 'none') : Promise.resolve(null),
+  ]);
 
   const stripDataPrefix = (dataUrl: string) =>
     dataUrl.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '');
@@ -199,6 +216,13 @@ async function buildAndDownloadStyledWorkbook(
   const signatureImageId = signaturePng
     ? workbook.addImage({
         base64: stripDataPrefix(signaturePng.base64),
+        extension: 'png',
+      })
+    : null;
+
+  const l460SymbolImageId = l460SymbolPng
+    ? workbook.addImage({
+        base64: stripDataPrefix(l460SymbolPng.base64),
         extension: 'png',
       })
     : null;
@@ -255,10 +279,19 @@ async function buildAndDownloadStyledWorkbook(
     }
 
     // Row +0: Top Reference Title Banner (merged c1:c4)
+    const invertTitleBanner = shouldInvertTitleBanner(labelData.category, labelData.name);
     sheet.mergeCells(`${c1}${baseRow}:${c4}${baseRow}`);
     const titleCell = sheet.getCell(`${c1}${baseRow}`);
     titleCell.value = labelData.name;
-    titleCell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF000000' } };
+    titleCell.font = {
+      name: 'Calibri',
+      size: 11,
+      bold: true,
+      color: { argb: invertTitleBanner ? 'FFFFFFFF' : 'FF000000' },
+    };
+    if (invertTitleBanner) {
+      titleCell.fill = BLACK_FILL;
+    }
     titleCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 0 };
     titleCell.border = {
       top: THIN_BLACK,
@@ -267,10 +300,10 @@ async function buildAndDownloadStyledWorkbook(
       right: THIN_BLACK,
     };
 
-    // Rows +1..+4: 100% REVISADAS + Logo area (single merged box for unbroken borders)
+    // Rows +1..+4: 100% REVISADAS (omitted for MALLAS, HJB, L460, VW216PA) + Logo area
     sheet.mergeCells(`${c1}${baseRow + 1}:${c4}${baseRow + 4}`);
     const revCell = sheet.getCell(`${c1}${baseRow + 1}`);
-    revCell.value = settings.inspectionHeader;
+    revCell.value = shouldShowInspectionHeader(labelData.category) ? settings.inspectionHeader : '';
     revCell.font = { name: 'Calibri', size: 14, bold: false, color: { argb: 'FF000000' } };
     revCell.alignment = { vertical: 'middle', horizontal: 'left' };
     revCell.border = {
@@ -406,9 +439,26 @@ async function buildAndDownloadStyledWorkbook(
       bottom: THIN_BLACK,
     };
 
-    // Embed Logo PNG right-aligned in rows +1..+4 (0-indexed anchor)
+    // 0-indexed anchors for embedded images inside this label block
     const baseCol0 = startCol1Based - 1;
     const baseRow0 = baseRow - 1;
+
+    // Embed L460 safety/regulatory symbol directly above the Date box (col 4, rows +8..+10) ONLY for L460 labels
+    if (l460SymbolImageId !== null && shouldShowL460Symbol(labelData.category)) {
+      sheet.addImage(l460SymbolImageId, {
+        tl: {
+          col: baseCol0 + 3.25,
+          row: baseRow0 + 8.15,
+        },
+        ext: {
+          width: 58,
+          height: 44,
+        },
+        editAs: 'oneCell',
+      });
+    }
+
+    // Embed Logo PNG right-aligned in rows +1..+4 (0-indexed anchor)
     const colSpanForLogo = Math.min(1.85, finalLogoW / 108);
     const logoColAnchor = baseCol0 + 3.9 - colSpanForLogo;
     const logoRowOffset = (settings.logoOffsetY ?? 0) * 0.16;
@@ -521,6 +571,7 @@ export async function exportStyledExcelWorkbook(
   const labels: PrintableLabelData[] = Array.from({ length: count }, () => ({
     name: reference.name,
     quantity: reference.quantity,
+    category: reference.category,
     lotNumber: settings.lotNumber,
     dateDisplay: formattedDate,
     plantName: settings.plantName,
@@ -543,6 +594,7 @@ export async function exportBatchStyledExcelWorkbook(
   const labels: PrintableLabelData[] = records.map((rec) => ({
     name: rec.name,
     quantity: rec.quantity,
+    category: rec.category,
     lotNumber: rec.lotNumber || settings.lotNumber,
     dateDisplay: rec.dateDisplay || defaultDate,
     plantName: rec.plantName || settings.plantName,

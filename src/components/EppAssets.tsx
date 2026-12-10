@@ -59,3 +59,52 @@ export const SignatureGraphic: React.FC<SignatureGraphicProps> = ({
     />
   );
 };
+
+/**
+ * High-resolution vector SVG of the L460 safety/regulatory characteristic symbol
+ * (circle with inscribed inverted equilateral triangle and bottom-right "R").
+ */
+export const L460_SYMBOL_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="528" height="400" viewBox="0 0 132 100" fill="none">
+  <circle cx="50" cy="50" r="44" stroke="#000000" stroke-width="4.2" />
+  <polygon points="11.9,28 88.1,28 50,94" stroke="#000000" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round" fill="none" />
+  <text x="103" y="94" fill="#000000" font-family="Arial, Helvetica, sans-serif" font-weight="600" font-size="31">R</text>
+</svg>`;
+
+interface L460SafetySymbolProps {
+  className?: string;
+}
+
+export const L460SafetySymbol: React.FC<L460SafetySymbolProps> = ({
+  className = 'h-[12.8mm]',
+}) => {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 132 100"
+      fill="none"
+      role="img"
+      aria-label="L460 Regulatory Symbol R"
+      className={`${className} w-auto shrink-0 block`}
+    >
+      <circle cx="50" cy="50" r="44" stroke="#000000" strokeWidth="4.2" />
+      <polygon
+        points="11.9,28 88.1,28 50,94"
+        stroke="#000000"
+        strokeWidth="4.2"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+        fill="none"
+      />
+      <text
+        x="103"
+        y="94"
+        fill="#000000"
+        fontFamily="Arial, Helvetica, sans-serif"
+        fontWeight="600"
+        fontSize="31"
+      >
+        R
+      </text>
+    </svg>
+  );
+};

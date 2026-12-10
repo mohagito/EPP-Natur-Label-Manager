@@ -1,11 +1,17 @@
 import { jsPDF } from 'jspdf';
 import { ImportedLabelRecord, ReferenceItem, SheetSettings } from '../types';
-import { formatLabelDate } from '../data/defaultReferences';
+import {
+  formatLabelDate,
+  shouldInvertTitleBanner,
+  shouldShowInspectionHeader,
+  shouldShowL460Symbol,
+} from '../data/defaultReferences';
 import { LABELS_PER_A4_PAGE, paginateLabels } from './excelImport';
 
 interface PdfLabelData {
   name: string;
   quantity: number | null;
+  category?: string;
   lotNumber: string;
   dateDisplay: string;
   plantName: string;
@@ -161,7 +167,16 @@ function drawLabelVector(
 
   doc.setTextColor(0, 0, 0);
 
-  // Row 1: Top Reference Title Banner (auto-scale down slightly if very long so nothing clips)
+  // Row 1: Top Reference Title Banner (black background + white text for L460 LH/LHD references)
+  const invertTitleBanner = shouldInvertTitleBanner(label.category, label.name);
+  if (invertTitleBanner) {
+    doc.setFillColor(0, 0, 0);
+    doc.rect(x, y, cardW, r1H, 'F');
+    doc.setTextColor(255, 255, 255);
+  } else {
+    doc.setTextColor(0, 0, 0);
+  }
+
   const titleText = label.name.toUpperCase();
   let titleFontSize = 9;
   doc.setFont('helvetica', 'bold');
@@ -173,10 +188,15 @@ function drawLabelVector(
   }
   doc.text(titleText, x + 2, y + r1H / 2, { baseline: 'middle', maxWidth: maxTitleW });
 
-  // Row 2: 100% REVISADAS + Orange E.P.P. Natur Logo
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(12.5);
-  doc.text(settings.inspectionHeader, x + 2, y1 + r2H / 2, { baseline: 'middle' });
+  // Reset text color to crisp black for all remaining rows
+  doc.setTextColor(0, 0, 0);
+
+  // Row 2: 100% REVISADAS (omitted for MALLAS, HJB, L460, VW216PA) + Orange E.P.P. Natur Logo
+  if (shouldShowInspectionHeader(label.category)) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(12.5);
+    doc.text(settings.inspectionHeader, x + 2, y1 + r2H / 2, { baseline: 'middle' });
+  }
 
   if (logo) {
     const maxLogoH = 13.0;
@@ -274,6 +294,33 @@ function drawLabelVector(
     maxWidth: dateBoxW - 3,
   });
 
+  // Row 6 Right Above Date Box: L460 Vector Safety/Regulatory Symbol (ONLY for L460 project)
+  if (shouldShowL460Symbol(label.category)) {
+    const symRadius = 5.0; // 10.0mm diameter circle centered cleanly above the Date Box
+    const symCx = dateBoxX + dateBoxW / 2 - 1.9;
+    const symCy = y5 + (dateBoxY - y5) / 2;
+
+    doc.setDrawColor(0, 0, 0);
+    doc.setLineWidth(0.46);
+    doc.setLineJoin('round');
+    doc.setLineCap('round');
+    doc.circle(symCx, symCy, symRadius, 'S');
+
+    const dx = symRadius * Math.cos(Math.PI / 6);
+    const dyTop = symRadius * Math.sin(Math.PI / 6);
+    const topY = symCy - dyTop;
+    const leftX = symCx - dx;
+    const rightX = symCx + dx;
+    const botY = symCy + symRadius;
+
+    doc.triangle(leftX, topY, rightX, topY, symCx, botY, 'S');
+
+    doc.setLineWidth(0.26);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.text('R', symCx + symRadius + 1.3, botY - 0.1, { baseline: 'bottom' });
+  }
+
   // Row 6 Right Middle: Balanced, Clean Inspector Signature PNG centered in open space
   if (signature) {
     const sigAreaW = rightColW - dateBoxW;
@@ -347,6 +394,7 @@ export async function exportSingleReferenceA4Pdf(
   const labels: PdfLabelData[] = Array.from({ length: LABELS_PER_A4_PAGE }, () => ({
     name: reference.name,
     quantity: reference.quantity,
+    category: reference.category,
     lotNumber: settings.lotNumber,
     dateDisplay: formattedDate,
     plantName: settings.plantName,
@@ -368,6 +416,7 @@ export async function exportBatchA4Pdf(
   const labels: PdfLabelData[] = records.map((rec) => ({
     name: rec.name,
     quantity: rec.quantity,
+    category: rec.category,
     lotNumber: rec.lotNumber || settings.lotNumber,
     dateDisplay: rec.dateDisplay || defaultDate,
     plantName: rec.plantName || settings.plantName,

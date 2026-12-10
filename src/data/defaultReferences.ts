@@ -18,6 +18,36 @@ export const DEFAULT_PROJECTS = [
   'VW216PA',
 ] as const;
 
+const PROJECTS_WITHOUT_REVISADAS = new Set([
+  'MALLAS',
+  'HJB',
+  'L460',
+  'VW216PA',
+  'VW216',
+]);
+
+export function shouldShowInspectionHeader(project?: string | null): boolean {
+  if (!project) return true;
+  const normalized = project.trim().toUpperCase();
+  if (PROJECTS_WITHOUT_REVISADAS.has(normalized)) return false;
+  if (normalized.startsWith('VW216')) return false;
+  return true;
+}
+
+export function shouldShowL460Symbol(project?: string | null): boolean {
+  if (!project) return false;
+  return project.trim().toUpperCase() === 'L460';
+}
+
+export function shouldInvertTitleBanner(
+  project?: string | null,
+  referenceName?: string | null
+): boolean {
+  if (!project || !referenceName) return false;
+  if (project.trim().toUpperCase() !== 'L460') return false;
+  return /\b(LHD|LH)\b/i.test(referenceName);
+}
+
 export const DEFAULT_REFERENCES: ReferenceItem[] = [
   // 1. POMOS (31 references)
   { id: 'pomos-01', name: 'SF013854 CLIO SPORT TEP GEN 1', quantity: 105, category: 'POMOS' },

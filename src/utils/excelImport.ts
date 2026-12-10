@@ -199,11 +199,16 @@ function parseMatrixToRecords(
     throw new Error('The imported file is empty.');
   }
 
-  // Lookup map so imported sheets without a quantity column can still inherit saved quantities
+  // Lookup maps so imported sheets inherit saved quantities and project groups
   const knownQtyMap = new Map<string, number>();
+  const knownCategoryMap = new Map<string, string>();
   for (const ref of knownReferences) {
+    const key = ref.name.trim().toUpperCase();
     if (ref.quantity !== null && ref.quantity > 0) {
-      knownQtyMap.set(ref.name.trim().toUpperCase(), ref.quantity);
+      knownQtyMap.set(key, ref.quantity);
+    }
+    if (ref.category) {
+      knownCategoryMap.set(key, ref.category);
     }
   }
 
@@ -275,11 +280,14 @@ function parseMatrixToRecords(
     const dateParsed =
       dateCol !== null ? formatImportedDate(row[dateCol], settings) : {};
 
+    const category = knownCategoryMap.get(name.trim().toUpperCase());
+
     records.push({
       id: `imp-${r + 1}-${records.length + 1}`,
       rowNumber: r + 1,
       name,
       quantity,
+      category,
       lotNumber: lotNumber || undefined,
       dateISO: dateParsed.dateISO,
       dateDisplay: dateParsed.dateDisplay,
