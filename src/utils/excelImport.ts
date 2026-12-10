@@ -354,6 +354,250 @@ export async function importExcelLabelFile(
   return parseMatrixToRecords(matrix, knownReferences, settings, file.name);
 }
 
+export interface ProjectCatalogImportResult {
+  references: ReferenceItem[];
+  projects: string[];
+  fileName: string;
+}
+
+function isPureNumericQuantity(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  return /^\d+([.,]\d+)?$/.test(trimmed);
+}
+
+function isHeaderText(text: string): boolean {
+  const h = normalizeHeader(text);
+  return (
+    h === 'REFERENCE' ||
+    h === 'REFERENCES' ||
+    h === 'REF' ||
+    h === 'REFERENCIA' ||
+    h === 'QUANTITY' ||
+    h === 'QTY' ||
+    h === 'PIEZAS' ||
+    h === 'PIECES' ||
+    h === 'QTE' ||
+    h === 'PROJECT' ||
+    h === 'PROJECTS' ||
+    h === 'PROJET' ||
+    h === 'PROYECTO' ||
+    h === 'GROUP' ||
+    h === 'CODE' ||
+    h === 'DESCRIPTION' ||
+    h === 'DESIGNATION' ||
+    h === 'PART NUMBER'
+  );
+}
+
+/**
+ * Extracts unique non-empty cell values from an ExcelJS row while skipping slave merged cells
+ * (e.g., VW216PA where columns A:D are merged for the reference name and column E holds quantity).
+ */
+function extractUniqueRowCells(row: ExcelJS.Row): string[] {
+  const values: string[] = [];
+  const maxCol = Math.min(Math.max(row.cellCount, 8), 20);
+  for (let c = 1; c <= maxCol; c++) {
+    const cell = row.getCell(c);
+    // Skip slave cells inside horizontal/vertical merges so merged labels aren't duplicated
+    if (cell.isMerged && cell.master && cell.master !== cell) {
+      continue;
+    }
+    const str = extractCellString(cell.value);
+    if (str.length > 0) {
+      values.push(str);
+    }
+  }
+  return values;
+}
+
+/**
+ * Imports a master catalog Excel workbook (.xlsx or .csv) organized by projects:
+ * - Multi-sheet .xlsx: Each worksheet tab name becomes a Project group (e.g., POMOS, CODERAS,
+ *   BVA, GALAXY, SACOS, MALLAS, HJB, L460, VW216PA). Automatically handles 2-column sheets,
+ *   3-column code+description+qty sheets (like L460), and merged-column sheets (like VW216PA).
+ * - Single-sheet .xlsx or .csv: Detects an optional PROJECT column, or uses the sheet/file name.
+ */
+export async function importProjectCatalogExcel(file: File): Promise<ProjectCatalogImportResult> {
+  const lower = file.name.toLowerCase();
+  const references: ReferenceItem[] = [];
+  const projectSet = new Set<string>();
+  let counter = 1;
+
+  if (lower.endsWith('.csv')) {
+    const text = await file.text();
+    const rows = parseCsvLines(text);
+    if (rows.length === 0) {
+      throw new Error('The uploaded CSV file is empty.');
+    }
+
+    const firstRow = rows[0] ?? [];
+    let projectCol: number | null = null;
+    let refCol = 0;
+    let qtyCol: number | null = 1;
+    let startRow = 0;
+
+    firstRow.forEach((cell, idx) => {
+      const h = normalizeHeader(cell);
+      if (h === 'PROJECT' || h === 'PROJET' || h === 'PROYECTO' || h === 'GROUP' || h === 'CATEGORY') {
+        projectCol = idx;
+        startRow = 1;
+      } else if (matchHeaderType(cell) === 'reference') {
+        refCol = idx;
+        startRow = 1;
+      } else if (matchHeaderType(cell) === 'quantity') {
+        qtyCol = idx;
+        startRow = 1;
+      }
+    });
+
+    const fallbackProject = file.name.replace(/\.[^.]+$/, '').trim().toUpperCase() || 'GENERAL';
+
+    for (let r = startRow; r < rows.length; r++) {
+      const row = rows[r] ?? [];
+      const name = (row[refCol] ?? '').trim();
+      if (!name) continue;
+      const project =
+        projectCol !== null && row[projectCol]?.trim()
+          ? row[projectCol].trim().toUpperCase()
+          : fallbackProject;
+      const qty = qtyCol !== null ? parseQuantity(row[qtyCol] ?? '') : null;
+
+      projectSet.add(project);
+      references.push({
+        id: `cat-${counter++}`,
+        name,
+        quantity: qty,
+        category: project,
+      });
+    }
+
+    if (references.length === 0) {
+      throw new Error('No references were found in this CSV file.');
+    }
+
+    return {
+      references,
+      projects: Array.from(projectSet),
+      fileName: file.name,
+    };
+  }
+
+  const ExcelLib = ExcelJS as unknown as {
+    Workbook?: typeof ExcelJS.Workbook;
+    default?: { Workbook?: typeof ExcelJS.Workbook };
+  };
+  const WorkbookCtor = ExcelLib.Workbook ?? ExcelLib.default?.Workbook;
+  if (!WorkbookCtor) {
+    throw new Error('ExcelJS Workbook loader unavailable.');
+  }
+
+  const buffer = await file.arrayBuffer();
+  const workbook = new WorkbookCtor();
+  await workbook.xlsx.load(buffer);
+
+  if (workbook.worksheets.length === 0) {
+    throw new Error('This Excel workbook contains no sheets.');
+  }
+
+  // Check if single-sheet workbook has an explicit PROJECT column
+  if (workbook.worksheets.length === 1) {
+    const ws = workbook.worksheets[0];
+    const firstRowCells: string[] = [];
+    const headerRow = ws.getRow(1);
+    for (let c = 1; c <= Math.min(Math.max(headerRow.cellCount, 6), 15); c++) {
+      firstRowCells.push(extractCellString(headerRow.getCell(c).value));
+    }
+    const projectColIdx = firstRowCells.findIndex((txt) => {
+      const h = normalizeHeader(txt);
+      return h === 'PROJECT' || h === 'PROJET' || h === 'PROYECTO' || h === 'GROUP' || h === 'CATEGORY';
+    });
+
+    if (projectColIdx >= 0) {
+      let refColIdx = firstRowCells.findIndex((txt) => matchHeaderType(txt) === 'reference');
+      let qtyColIdx = firstRowCells.findIndex((txt) => matchHeaderType(txt) === 'quantity');
+      if (refColIdx < 0) refColIdx = projectColIdx === 0 ? 1 : 0;
+      if (qtyColIdx < 0) qtyColIdx = Math.max(projectColIdx, refColIdx) + 1;
+
+      ws.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+        if (rowNumber === 1) return;
+        const project = extractCellString(row.getCell(projectColIdx + 1).value).toUpperCase() || 'GENERAL';
+        const name = extractCellString(row.getCell(refColIdx + 1).value);
+        if (!name) return;
+        const qty = parseQuantity(extractCellString(row.getCell(qtyColIdx + 1).value));
+        projectSet.add(project);
+        references.push({
+          id: `cat-${counter++}`,
+          name,
+          quantity: qty,
+          category: project,
+        });
+      });
+
+      if (references.length > 0) {
+        return {
+          references,
+          projects: Array.from(projectSet),
+          fileName: file.name,
+        };
+      }
+    }
+  }
+
+  // Multi-sheet workbook (or single sheet without PROJECT column): each tab = 1 Project!
+  for (const ws of workbook.worksheets) {
+    const projectName = ws.name.trim().toUpperCase() || 'GENERAL';
+    const seenInSheet = new Set<string>();
+
+    ws.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+      const nonEmpty = extractUniqueRowCells(row);
+      if (nonEmpty.length === 0) return;
+
+      // Skip header rows on row 1 (e.g., REFERENCE | QUANTITY)
+      if (rowNumber === 1 && nonEmpty.every((v) => isHeaderText(v))) {
+        return;
+      }
+
+      let nameParts: string[];
+      let quantity: number | null = null;
+
+      if (nonEmpty.length >= 2 && isPureNumericQuantity(nonEmpty[nonEmpty.length - 1])) {
+        quantity = parseQuantity(nonEmpty[nonEmpty.length - 1]);
+        nameParts = nonEmpty.slice(0, -1);
+      } else {
+        // Row has reference name only (blank quantity cell, e.g. SF006266)
+        nameParts = nonEmpty;
+        quantity = null;
+      }
+
+      const name = nameParts.join(' ').replace(/\s+/g, ' ').trim();
+      if (!name || isHeaderText(name)) return;
+
+      const dedupeKey = name.toUpperCase();
+      if (seenInSheet.has(dedupeKey)) return;
+      seenInSheet.add(dedupeKey);
+
+      projectSet.add(projectName);
+      references.push({
+        id: `cat-${projectName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${counter++}`,
+        name,
+        quantity,
+        category: projectName,
+      });
+    });
+  }
+
+  if (references.length === 0) {
+    throw new Error('No references were found in this Excel workbook.');
+  }
+
+  return {
+    references,
+    projects: Array.from(projectSet),
+    fileName: file.name,
+  };
+}
+
 /**
  * Generates and downloads a ready-to-import 16-record Excel (.xlsx) sample file
  * (Page 1: records 1–8, Page 2: records 9–16) compatible with LabelManager.

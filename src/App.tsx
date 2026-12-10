@@ -86,6 +86,14 @@ export default function App() {
     setSettings((prev) => ({ ...prev, ...patch }));
   };
 
+  const handleReplaceCatalog = (newRefs: ReferenceItem[]) => {
+    if (newRefs.length === 0) return;
+    setReferences(newRefs);
+    setSelectedRefId((prevId) =>
+      newRefs.some((r) => r.id === prevId) ? prevId : newRefs[0].id
+    );
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 print:bg-white">
       {/* Minimal Top Bar */}
@@ -133,6 +141,7 @@ export default function App() {
           onSelectRef={setSelectedRefId}
           onUpdateQuantity={handleUpdateQuantity}
           onUpdateSettings={handleUpdateSettings}
+          onUploadCatalog={handleReplaceCatalog}
         />
       )}
 
@@ -145,6 +154,7 @@ export default function App() {
           onUpdateReferenceName={handleUpdateReferenceName}
           onAddReference={handleAddReference}
           onDeleteReference={handleDeleteReference}
+          onUploadCatalog={handleReplaceCatalog}
           onSelectAndPreview={(id) => {
             setSelectedRefId(id);
             setActiveTab('sheet');

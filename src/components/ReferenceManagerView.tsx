@@ -7,8 +7,12 @@ import {
   Check,
   Pencil,
   X,
+  FileSpreadsheet,
+  AlertCircle,
 } from 'lucide-react';
 import { ReferenceItem } from '../types';
+import { DEFAULT_PROJECTS, getOrderedProjects } from '../data/defaultReferences';
+import { importProjectCatalogExcel } from '../utils/excelImport';
 
 interface ReferenceManagerViewProps {
   references: ReferenceItem[];
@@ -18,22 +22,9 @@ interface ReferenceManagerViewProps {
   onUpdateReferenceName: (id: string, name: string, category: string) => void;
   onAddReference: (name: string, quantity: number | null, category: string) => void;
   onDeleteReference: (id: string) => void;
+  onUploadCatalog: (references: ReferenceItem[]) => void;
   onSelectAndPreview: (id: string) => void;
 }
-
-const FAMILY_OPTIONS = [
-  'CLIO / CMFB',
-  'CLIO / ANILLO',
-  'BOULE / BOULET',
-  'CODERAS',
-  'CORPS / POMO',
-  'GRIP / LEATHER',
-  'COQUILLE',
-  'SACO / SOUFF',
-  'ZAFIRA / BUIK / EPSILON',
-  'MERIVA / LOW ROOF',
-  'OTHER',
-];
 
 export const ReferenceManagerView: React.FC<ReferenceManagerViewProps> = ({
   references,
@@ -43,33 +34,92 @@ export const ReferenceManagerView: React.FC<ReferenceManagerViewProps> = ({
   onUpdateReferenceName,
   onAddReference,
   onDeleteReference,
+  onUploadCatalog,
   onSelectAndPreview,
 }) => {
   const [search, setSearch] = useState('');
+  const [selectedProject, setSelectedProject] = useState<string>('ALL');
   const [showAddForm, setShowAddForm] = useState(false);
   const [newName, setNewName] = useState('');
   const [newQty, setNewQty] = useState('');
-  const [newCategory, setNewCategory] = useState('CORPS / POMO');
+  const [newCategory, setNewCategory] = useState<string>('POMOS');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editCategory, setEditCategory] = useState('');
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
 
   const qtyInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const catalogInputRef = useRef<HTMLInputElement | null>(null);
+
+  const projects = useMemo(() => getOrderedProjects(references), [references]);
+
+  const effectiveProject =
+    selectedProject === 'ALL' || projects.includes(selectedProject)
+      ? selectedProject
+      : 'ALL';
+
+  const projectOptions = useMemo(() => {
+    const merged = new Set<string>([...DEFAULT_PROJECTS, ...projects, 'OTHER']);
+    return Array.from(merged);
+  }, [projects]);
+
+  const projectCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const item of references) {
+      const proj = (item.category ?? 'OTHER').trim() || 'OTHER';
+      counts[proj] = (counts[proj] ?? 0) + 1;
+    }
+    return counts;
+  }, [references]);
 
   const filtered = useMemo(() => {
+    const byProject =
+      effectiveProject === 'ALL'
+        ? references
+        : references.filter(
+            (item) => ((item.category ?? 'OTHER').trim() || 'OTHER') === effectiveProject
+          );
+
     const q = search.trim().toLowerCase();
-    if (!q) return references;
-    return references.filter(
+    if (!q) return byProject;
+    return byProject.filter(
       (item) =>
         item.name.toLowerCase().includes(q) ||
         (item.category ?? '').toLowerCase().includes(q)
     );
-  }, [references, search]);
+  }, [references, effectiveProject, search]);
 
   const flashNotice = (msg: string) => {
     setSaveNotice(msg);
-    window.setTimeout(() => setSaveNotice(null), 2000);
+    window.setTimeout(() => setSaveNotice(null), 3500);
+  };
+
+  const handleCatalogFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setUploadError(null);
+    setIsUploading(true);
+    try {
+      const result = await importProjectCatalogExcel(file);
+      onUploadCatalog(result.references);
+      setSelectedProject('ALL');
+      setSearch('');
+      flashNotice(
+        `Loaded ${result.references.length} references across ${result.projects.length} ${
+          result.projects.length === 1 ? 'project' : 'projects'
+        }`
+      );
+    } catch (err) {
+      setUploadError(
+        err instanceof Error ? err.message : 'Could not import projects from this Excel file.'
+      );
+    } finally {
+      setIsUploading(false);
+    }
   };
 
   const handleQtyChange = (id: string, value: string) => {
@@ -93,6 +143,13 @@ export const ReferenceManagerView: React.FC<ReferenceManagerViewProps> = ({
         qtyInputRefs.current[nextItem.id]?.select();
       }
     }
+  };
+
+  const handleToggleAddForm = () => {
+    if (!showAddForm) {
+      setNewCategory(effectiveProject !== 'ALL' ? effectiveProject : projects[0] ?? 'POMOS');
+    }
+    setShowAddForm((prev) => !prev);
   };
 
   const handleAddSubmit = (e: React.FormEvent) => {
@@ -128,12 +185,25 @@ export const ReferenceManagerView: React.FC<ReferenceManagerViewProps> = ({
 
   return (
     <div className="max-w-[1200px] mx-auto px-5 sm:px-8 py-6 sm:py-8 space-y-5">
+      {/* Hidden Master Projects Excel Input */}
+      <input
+        ref={catalogInputRef}
+        type="file"
+        accept=".xlsx,.csv"
+        onChange={handleCatalogFileChange}
+        aria-label="Upload projects Excel file"
+        className="hidden"
+      />
+
       {/* Clean Header Row */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-xl font-semibold text-slate-900 tracking-tight">
             Reference Quantities
           </h1>
+          <span className="text-xs font-mono tabular-nums text-slate-500">
+            {references.length} refs · {projects.length} projects
+          </span>
           {saveNotice && (
             <span className="inline-flex items-center gap-1 text-xs text-emerald-700 font-medium">
               <Check className="w-3.5 h-3.5" />
@@ -142,10 +212,20 @@ export const ReferenceManagerView: React.FC<ReferenceManagerViewProps> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setShowAddForm((prev) => !prev)}
+            disabled={isUploading}
+            onClick={() => catalogInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
+            <span>{isUploading ? 'Loading Excel...' : 'Upload Projects Excel (.xlsx)'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleAddForm}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -153,6 +233,24 @@ export const ReferenceManagerView: React.FC<ReferenceManagerViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Upload Error Banner */}
+      {uploadError && (
+        <div className="bg-red-50 border border-red-200 rounded-lg px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-red-900">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+            <span>{uploadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setUploadError(null)}
+            aria-label="Dismiss error"
+            className="text-red-600 hover:text-red-900 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Add New Reference Inline Form */}
       {showAddForm && (
@@ -176,7 +274,7 @@ export const ReferenceManagerView: React.FC<ReferenceManagerViewProps> = ({
           </div>
           <div>
             <label htmlFor="new-ref-cat" className="block text-xs font-medium text-slate-700 mb-1">
-              Family
+              Project
             </label>
             <select
               id="new-ref-cat"
@@ -184,9 +282,9 @@ export const ReferenceManagerView: React.FC<ReferenceManagerViewProps> = ({
               onChange={(e) => setNewCategory(e.target.value)}
               className="w-full h-9 px-2.5 text-xs bg-slate-50 border border-slate-200 rounded-md text-slate-800 focus:outline-none focus:bg-white focus:border-blue-600"
             >
-              {FAMILY_OPTIONS.map((f) => (
-                <option key={f} value={f}>
-                  {f}
+              {projectOptions.map((proj) => (
+                <option key={proj} value={proj}>
+                  {proj}
                 </option>
               ))}
             </select>
@@ -223,26 +321,77 @@ export const ReferenceManagerView: React.FC<ReferenceManagerViewProps> = ({
         </form>
       )}
 
-      {/* Search Bar */}
-      <div className="relative max-w-md">
-        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search references..."
-          className="w-full h-9 pl-9 pr-8 text-sm bg-white border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-blue-600"
-        />
-        {search && (
+      {/* Project Filter Tabs + Search Row */}
+      <div className="bg-white border border-slate-200 rounded-lg p-3.5 space-y-3">
+        <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Filter references by project">
           <button
             type="button"
-            onClick={() => setSearch('')}
-            aria-label="Clear search"
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+            role="tab"
+            aria-selected={effectiveProject === 'ALL'}
+            onClick={() => setSelectedProject('ALL')}
+            className={`px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors cursor-pointer ${
+              effectiveProject === 'ALL'
+                ? 'bg-blue-700 text-white border-blue-700'
+                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+            }`}
           >
-            <X className="w-4 h-4" />
+            All Projects{' '}
+            <span className="opacity-75 font-mono tabular-nums">{references.length}</span>
           </button>
-        )}
+
+          {projects.map((proj) => {
+            const isActive = effectiveProject === proj;
+            const count = projectCounts[proj] ?? 0;
+            return (
+              <button
+                key={proj}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => setSelectedProject(proj)}
+                className={`px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors cursor-pointer ${
+                  isActive
+                    ? 'bg-blue-700 text-white border-blue-700'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                {proj} <span className="opacity-75 font-mono tabular-nums">{count}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="relative max-w-md w-full">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={
+                effectiveProject === 'ALL'
+                  ? 'Search references across all projects...'
+                  : `Search within ${effectiveProject}...`
+              }
+              className="w-full h-9 pl-9 pr-8 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-blue-600"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          <span className="text-xs text-slate-500 font-mono tabular-nums">
+            Showing {filtered.length} of{' '}
+            {effectiveProject === 'ALL' ? references.length : projectCounts[effectiveProject] ?? 0}
+          </span>
+        </div>
       </div>
 
       {/* High-Density Spreadsheet Table */}
@@ -253,7 +402,7 @@ export const ReferenceManagerView: React.FC<ReferenceManagerViewProps> = ({
               <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600">
                 <th className="py-2.5 pl-4 pr-2 w-12 font-mono">#</th>
                 <th className="py-2.5 px-3">Reference</th>
-                <th className="py-2.5 px-3 w-40 hidden md:table-cell">Family</th>
+                <th className="py-2.5 px-3 w-36 hidden md:table-cell">Project</th>
                 <th className="py-2.5 px-3 w-44">Quantity ({unitLabel})</th>
                 <th className="py-2.5 pl-3 pr-4 w-44 text-right">Actions</th>
               </tr>
@@ -262,7 +411,7 @@ export const ReferenceManagerView: React.FC<ReferenceManagerViewProps> = ({
               {filtered.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-10 text-center text-sm text-slate-500">
-                    No references match this search.
+                    No references match this filter.
                   </td>
                 </tr>
               ) : (
@@ -299,9 +448,9 @@ export const ReferenceManagerView: React.FC<ReferenceManagerViewProps> = ({
                               onChange={(e) => setEditCategory(e.target.value)}
                               className="h-8 px-2 text-xs bg-white border border-slate-300 rounded text-slate-800"
                             >
-                              {FAMILY_OPTIONS.map((f) => (
-                                <option key={f} value={f}>
-                                  {f}
+                              {projectOptions.map((proj) => (
+                                <option key={proj} value={proj}>
+                                  {proj}
                                 </option>
                               ))}
                             </select>
@@ -327,7 +476,7 @@ export const ReferenceManagerView: React.FC<ReferenceManagerViewProps> = ({
                         )}
                       </td>
 
-                      <td className="py-2 px-3 text-xs text-slate-500 hidden md:table-cell">
+                      <td className="py-2 px-3 text-xs font-medium text-slate-600 hidden md:table-cell">
                         {item.category ?? 'OTHER'}
                       </td>
 
@@ -394,7 +543,7 @@ export const ReferenceManagerView: React.FC<ReferenceManagerViewProps> = ({
           </table>
         </div>
         <div className="px-4 py-2.5 bg-slate-50/70 border-t border-slate-200 text-xs text-slate-500">
-          Tip: Press <kbd className="font-mono text-slate-700">Enter</kbd> after typing a quantity to jump directly to the next reference row.
+          Tip: Upload a single Excel workbook (.xlsx) with one sheet tab per project (or a PROJECT column) to update all projects and references at once.
         </div>
       </div>
     </div>

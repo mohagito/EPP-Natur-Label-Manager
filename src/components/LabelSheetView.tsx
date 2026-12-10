@@ -8,8 +8,10 @@ import {
   AlertCircle,
   FileSpreadsheet,
   Layers,
+  Check,
 } from 'lucide-react';
 import { ImportedLabelRecord, ReferenceItem, SheetSettings } from '../types';
+import { getOrderedProjects } from '../data/defaultReferences';
 import {
   exportBatchStyledExcelWorkbook,
   exportStyledExcelWorkbook,
@@ -21,6 +23,7 @@ import {
 import {
   downloadSample16RecordExcel,
   importExcelLabelFile,
+  importProjectCatalogExcel,
   LABELS_PER_A4_PAGE,
   paginateLabels,
 } from '../utils/excelImport';
@@ -33,6 +36,7 @@ interface LabelSheetViewProps {
   onSelectRef: (id: string) => void;
   onUpdateQuantity: (id: string, quantity: number | null) => void;
   onUpdateSettings: (patch: Partial<SheetSettings>) => void;
+  onUploadCatalog: (references: ReferenceItem[]) => void;
 }
 
 interface RenderSlot {
@@ -51,23 +55,98 @@ export const LabelSheetView: React.FC<LabelSheetViewProps> = ({
   onSelectRef,
   onUpdateQuantity,
   onUpdateSettings,
+  onUploadCatalog,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedProject, setSelectedProject] = useState<string>('ALL');
   const [isExportingExcel, setIsExportingExcel] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isImportingExcel, setIsImportingExcel] = useState(false);
+  const [isUploadingCatalog, setIsUploadingCatalog] = useState(false);
+  const [catalogNotice, setCatalogNotice] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [importedRecords, setImportedRecords] = useState<ImportedLabelRecord[] | null>(null);
   const [importedFileName, setImportedFileName] = useState<string>('');
   const [viewMode, setViewMode] = useState<'single' | 'batch'>('single');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const catalogInputRef = useRef<HTMLInputElement | null>(null);
+
+  const projects = useMemo(() => getOrderedProjects(references), [references]);
+
+  const effectiveProject =
+    selectedProject === 'ALL' || projects.includes(selectedProject)
+      ? selectedProject
+      : 'ALL';
+
+  const projectCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const item of references) {
+      const proj = (item.category ?? 'OTHER').trim() || 'OTHER';
+      counts[proj] = (counts[proj] ?? 0) + 1;
+    }
+    return counts;
+  }, [references]);
 
   const filteredReferences = useMemo(() => {
+    const byProject =
+      effectiveProject === 'ALL'
+        ? references
+        : references.filter((item) => ((item.category ?? 'OTHER').trim() || 'OTHER') === effectiveProject);
+
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return references;
-    return references.filter((item) => item.name.toLowerCase().includes(q));
-  }, [references, searchQuery]);
+    if (!q) return byProject;
+    return byProject.filter(
+      (item) =>
+        item.name.toLowerCase().includes(q) ||
+        (item.category ?? '').toLowerCase().includes(q)
+    );
+  }, [references, effectiveProject, searchQuery]);
+
+  const handleSelectProject = (project: string) => {
+    setSelectedProject(project);
+    if (project !== 'ALL') {
+      const currentProj = (selectedRef.category ?? 'OTHER').trim() || 'OTHER';
+      if (currentProj !== project) {
+        const firstInProject = references.find(
+          (item) => ((item.category ?? 'OTHER').trim() || 'OTHER') === project
+        );
+        if (firstInProject) {
+          onSelectRef(firstInProject.id);
+          setViewMode('single');
+        }
+      }
+    }
+  };
+
+  const handleCatalogFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setImportError(null);
+    setCatalogNotice(null);
+    setIsUploadingCatalog(true);
+    try {
+      const result = await importProjectCatalogExcel(file);
+      onUploadCatalog(result.references);
+      setSelectedProject('ALL');
+      setSearchQuery('');
+      setViewMode('single');
+      setCatalogNotice(
+        `Loaded ${result.references.length} refs across ${result.projects.length} ${
+          result.projects.length === 1 ? 'project' : 'projects'
+        }`
+      );
+      window.setTimeout(() => setCatalogNotice(null), 5000);
+    } catch (err) {
+      setImportError(
+        err instanceof Error ? err.message : 'Could not load project references from this Excel file.'
+      );
+    } finally {
+      setIsUploadingCatalog(false);
+    }
+  };
 
   const handleQtyChange = (raw: string) => {
     if (raw.trim() === '') {
@@ -184,16 +263,31 @@ export const LabelSheetView: React.FC<LabelSheetViewProps> = ({
 
   return (
     <div className="flex flex-col lg:flex-row lg:h-[calc(100vh-57px)] lg:overflow-hidden print:block print:h-auto print:overflow-visible">
-      {/* Left Sidebar: Clean Reference Search & List */}
+      {/* Left Sidebar: Project Filter, Reference Search & List */}
       <aside className="no-print w-full lg:w-[348px] shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col lg:h-full">
-        <div className="p-3.5 border-b border-slate-200">
+        {/* Hidden Master Projects Excel Input */}
+        <input
+          ref={catalogInputRef}
+          type="file"
+          accept=".xlsx,.csv"
+          onChange={handleCatalogFileChange}
+          aria-label="Upload projects Excel catalog"
+          className="hidden"
+        />
+
+        {/* Search + Project Filter Tabs */}
+        <div className="p-3.5 border-b border-slate-200 space-y-2.5">
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search reference..."
+              placeholder={
+                effectiveProject === 'ALL'
+                  ? 'Search all references...'
+                  : `Search in ${effectiveProject}...`
+              }
               aria-label="Search references"
               className="w-full h-9 pl-9 pr-8 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 transition-colors"
             />
@@ -208,6 +302,56 @@ export const LabelSheetView: React.FC<LabelSheetViewProps> = ({
               </button>
             )}
           </div>
+
+          {/* Project Filter Buttons */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] text-slate-500">
+              <span className="font-semibold uppercase tracking-wide text-slate-600">
+                Projects ({projects.length})
+              </span>
+              <span className="font-mono tabular-nums">
+                {filteredReferences.length}{' '}
+                {filteredReferences.length === 1 ? 'ref' : 'refs'}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-1" role="tablist" aria-label="Filter by project">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveProject === 'ALL'}
+                onClick={() => handleSelectProject('ALL')}
+                className={`px-2 py-1 text-[11px] font-medium rounded-md border transition-colors cursor-pointer ${
+                  effectiveProject === 'ALL'
+                    ? 'bg-blue-700 text-white border-blue-700'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                All <span className="opacity-75 font-mono tabular-nums">{references.length}</span>
+              </button>
+
+              {projects.map((proj) => {
+                const isActive = effectiveProject === proj;
+                const count = projectCounts[proj] ?? 0;
+                return (
+                  <button
+                    key={proj}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => handleSelectProject(proj)}
+                    className={`px-2 py-1 text-[11px] font-medium rounded-md border transition-colors cursor-pointer ${
+                      isActive
+                        ? 'bg-blue-700 text-white border-blue-700'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {proj} <span className="opacity-75 font-mono tabular-nums">{count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
 
         {/* Full-Height Scrollable Reference List */}
@@ -221,10 +365,13 @@ export const LabelSheetView: React.FC<LabelSheetViewProps> = ({
               <p className="text-sm font-medium text-slate-700">No matching references</p>
               <button
                 type="button"
-                onClick={() => setSearchQuery('')}
+                onClick={() => {
+                  setSearchQuery('');
+                  setSelectedProject('ALL');
+                }}
                 className="text-xs font-medium text-blue-700 hover:underline cursor-pointer"
               >
-                Clear search
+                Show all projects
               </button>
             </div>
           ) : (
@@ -253,6 +400,11 @@ export const LabelSheetView: React.FC<LabelSheetViewProps> = ({
                     >
                       {item.name}
                     </div>
+                    {effectiveProject === 'ALL' && item.category && (
+                      <div className="text-[10px] font-medium text-slate-400 uppercase tracking-wide mt-0.5">
+                        {item.category}
+                      </div>
+                    )}
                   </div>
                   <div className="shrink-0 text-right font-mono tabular-nums text-xs">
                     {hasQty ? (
@@ -271,6 +423,27 @@ export const LabelSheetView: React.FC<LabelSheetViewProps> = ({
               );
             })
           )}
+        </div>
+
+        {/* Sidebar Footer: Upload Master Multi-Project Excel Catalog */}
+        <div className="p-3 border-t border-slate-200 bg-slate-50/70 space-y-1.5">
+          {catalogNotice && (
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-700">
+              <Check className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{catalogNotice}</span>
+            </div>
+          )}
+          <button
+            type="button"
+            disabled={isUploadingCatalog}
+            onClick={() => catalogInputRef.current?.click()}
+            className="w-full inline-flex items-center justify-center gap-1.5 h-8.5 px-3 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-100 disabled:opacity-60 transition-colors cursor-pointer"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
+            <span>
+              {isUploadingCatalog ? 'Loading Projects Excel...' : 'Upload Projects Excel (.xlsx)'}
+            </span>
+          </button>
         </div>
       </aside>
 
