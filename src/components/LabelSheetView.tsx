@@ -21,7 +21,6 @@ import {
   exportSingleReferenceA4Pdf,
 } from '../utils/pdfExport';
 import {
-  downloadSample16RecordExcel,
   importExcelLabelFile,
   importProjectCatalogExcel,
   LABELS_PER_A4_PAGE,
@@ -223,16 +222,6 @@ export const LabelSheetView: React.FC<LabelSheetViewProps> = ({
       );
     } finally {
       setIsExportingPdf(false);
-    }
-  };
-
-  const handleDownloadSample = async () => {
-    try {
-      await downloadSample16RecordExcel(settings);
-    } catch (err) {
-      setImportError(
-        err instanceof Error ? err.message : 'Could not generate sample Excel file.'
-      );
     }
   };
 
@@ -526,54 +515,32 @@ export const LabelSheetView: React.FC<LabelSheetViewProps> = ({
               </div>
             </div>
 
-            {/* Compact Paper Spec & Sample / Batch Status Strip */}
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 bg-white border border-slate-200 rounded-lg px-3.5 py-2">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                <span className="font-medium text-slate-800">
-                  A4 Portrait (210 × 297 mm) · 2 × 4 Stickers (8 / page)
-                </span>
-                <span className="text-slate-500">
-                  Sticker cell: 105 × 74.25 mm · Print at 100% / Actual Size
-                </span>
-              </div>
-
-              <div className="flex items-center gap-3">
-                {importedRecords && importedRecords.length > 0 && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setViewMode((prev) => (prev === 'batch' ? 'single' : 'batch'))
-                      }
-                      className="inline-flex items-center gap-1 font-medium text-blue-700 hover:underline cursor-pointer"
-                    >
-                      <Layers className="w-3.5 h-3.5" />
-                      <span>
-                        {isBatchActive
-                          ? 'Switch to Single Reference'
-                          : `View Imported Batch (${importedRecords.length})`}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleClearImport}
-                      className="text-slate-500 hover:text-red-600 font-medium cursor-pointer"
-                    >
-                      Clear Import
-                    </button>
-                  </>
-                )}
-
+            {/* Compact Batch Controls (only visible when a batch Excel file is imported) */}
+            {importedRecords && importedRecords.length > 0 && (
+              <div className="flex flex-wrap items-center justify-end gap-3 text-xs bg-white border border-slate-200 rounded-lg px-3.5 py-2">
                 <button
                   type="button"
-                  onClick={handleDownloadSample}
-                  className="inline-flex items-center gap-1 font-medium text-emerald-700 hover:underline cursor-pointer"
+                  onClick={() =>
+                    setViewMode((prev) => (prev === 'batch' ? 'single' : 'batch'))
+                  }
+                  className="inline-flex items-center gap-1 font-medium text-blue-700 hover:underline cursor-pointer"
                 >
-                  <FileSpreadsheet className="w-3.5 h-3.5" />
-                  <span>Sample 16-Record Excel</span>
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>
+                    {isBatchActive
+                      ? 'Switch to Single Reference'
+                      : `View Imported Batch (${importedRecords.length})`}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleClearImport}
+                  className="text-slate-500 hover:text-red-600 font-medium cursor-pointer"
+                >
+                  Clear Import
                 </button>
               </div>
-            </div>
+            )}
           </div>
 
           {/* Import Error Banner */}
