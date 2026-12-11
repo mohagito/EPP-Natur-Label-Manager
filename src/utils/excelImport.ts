@@ -47,7 +47,7 @@ function extractCellString(val: unknown): string {
     const year = val.getUTCFullYear();
     const month = String(val.getUTCMonth() + 1).padStart(2, '0');
     const day = String(val.getUTCDate()).padStart(2, '0');
-    return `${month}/${day}/${year}`;
+    return `${day}/${month}/${year}`;
   }
   if (typeof val === 'object') {
     const obj = val as Record<string, unknown>;
@@ -75,19 +75,34 @@ function parseQuantity(raw: string): number | null {
   return Number.isFinite(num) && num > 0 ? num : null;
 }
 
-function formatImportedDate(val: unknown, settings: SheetSettings): { dateISO?: string; dateDisplay?: string } {
+function formatImportedDate(val: unknown, _settings: SheetSettings): { dateISO?: string; dateDisplay?: string } {
   if (val instanceof Date) {
     const year = val.getUTCFullYear();
     const month = String(val.getUTCMonth() + 1).padStart(2, '0');
     const day = String(val.getUTCDate()).padStart(2, '0');
     const iso = `${year}-${month}-${day}`;
-    return { dateISO: iso, dateDisplay: formatLabelDate(iso, settings.dateFormat) };
+    return { dateISO: iso, dateDisplay: formatLabelDate(iso, 'DD/MM/YYYY') };
   }
   const str = extractCellString(val);
   if (!str) return {};
   // YYYY-MM-DD
   if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
-    return { dateISO: str, dateDisplay: formatLabelDate(str, settings.dateFormat) };
+    return { dateISO: str, dateDisplay: formatLabelDate(str, 'DD/MM/YYYY') };
+  }
+  // Normalize unambiguous MM/DD/YYYY strings where the middle segment is > 12 into DD/MM/YYYY
+  const slashMatch = str.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (slashMatch) {
+    const first = parseInt(slashMatch[1], 10);
+    const second = parseInt(slashMatch[2], 10);
+    const year = slashMatch[3];
+    if (first <= 12 && second > 12) {
+      return {
+        dateDisplay: `${String(second).padStart(2, '0')}/${String(first).padStart(2, '0')}/${year}`,
+      };
+    }
+    return {
+      dateDisplay: `${String(first).padStart(2, '0')}/${String(second).padStart(2, '0')}/${year}`,
+    };
   }
   return { dateDisplay: str };
 }

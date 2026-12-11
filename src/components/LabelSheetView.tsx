@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search,
   X,
@@ -9,9 +9,10 @@ import {
   FileSpreadsheet,
   Layers,
   Check,
+  Calendar,
 } from 'lucide-react';
 import { ImportedLabelRecord, ReferenceItem, SheetSettings } from '../types';
-import { getOrderedProjects } from '../data/defaultReferences';
+import { formatLabelDate, getOrderedProjects } from '../data/defaultReferences';
 import {
   exportBatchStyledExcelWorkbook,
   exportStyledExcelWorkbook,
@@ -68,9 +69,53 @@ export const LabelSheetView: React.FC<LabelSheetViewProps> = ({
   const [importedRecords, setImportedRecords] = useState<ImportedLabelRecord[] | null>(null);
   const [importedFileName, setImportedFileName] = useState<string>('');
   const [viewMode, setViewMode] = useState<'single' | 'batch'>('single');
+  const [dateInputText, setDateInputText] = useState<string>(() =>
+    formatLabelDate(settings.dateISO, 'DD/MM/YYYY')
+  );
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const catalogInputRef = useRef<HTMLInputElement | null>(null);
+  const nativeDateInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setDateInputText(formatLabelDate(settings.dateISO, 'DD/MM/YYYY'));
+  }, [settings.dateISO]);
+
+  const handleDateTextChange = (raw: string) => {
+    setDateInputText(raw);
+    const match = raw.trim().match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+    if (!match) return;
+    const dayNum = parseInt(match[1], 10);
+    const monthNum = parseInt(match[2], 10);
+    const yearNum = parseInt(match[3], 10);
+    if (monthNum < 1 || monthNum > 12 || dayNum < 1 || dayNum > 31 || yearNum < 1900 || yearNum > 2100) {
+      return;
+    }
+    const testDate = new Date(Date.UTC(yearNum, monthNum - 1, dayNum));
+    if (
+      testDate.getUTCFullYear() === yearNum &&
+      testDate.getUTCMonth() === monthNum - 1 &&
+      testDate.getUTCDate() === dayNum
+    ) {
+      const iso = `${yearNum}-${String(monthNum).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+      onUpdateSettings({ dateISO: iso, dateFormat: 'DD/MM/YYYY' });
+    }
+  };
+
+  const handleDateTextBlur = () => {
+    setDateInputText(formatLabelDate(settings.dateISO, 'DD/MM/YYYY'));
+  };
+
+  const handleOpenCalendarPicker = () => {
+    const input = nativeDateInputRef.current;
+    if (input && typeof input.showPicker === 'function') {
+      try {
+        input.showPicker();
+      } catch {
+        // Native browser date input click handles opening the picker
+      }
+    }
+  };
 
   const projects = useMemo(() => getOrderedProjects(references), [references]);
 
@@ -475,13 +520,37 @@ export const LabelSheetView: React.FC<LabelSheetViewProps> = ({
                   />
                 </label>
 
-                <input
-                  type="date"
-                  value={settings.dateISO}
-                  onChange={(e) => onUpdateSettings({ dateISO: e.target.value })}
-                  aria-label="Label date"
-                  className="h-9 px-2.5 text-xs font-mono tabular-nums bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-blue-600"
-                />
+                <div className="relative inline-flex items-center h-9 bg-white border border-slate-200 rounded-lg focus-within:border-blue-600 transition-colors">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={dateInputText}
+                    onChange={(e) => handleDateTextChange(e.target.value)}
+                    onBlur={handleDateTextBlur}
+                    placeholder="DD/MM/YYYY"
+                    aria-label="Label date (day/month/year)"
+                    className="w-[104px] h-full pl-2.5 pr-1 text-xs font-mono tabular-nums bg-transparent text-slate-900 focus:outline-none"
+                  />
+                  <div className="relative h-full w-8 inline-flex items-center justify-center text-slate-500 hover:text-slate-900">
+                    <Calendar className="w-3.5 h-3.5 pointer-events-none" />
+                    <input
+                      ref={nativeDateInputRef}
+                      type="date"
+                      aria-label="Choose date from calendar"
+                      value={settings.dateISO}
+                      onClick={handleOpenCalendarPicker}
+                      onChange={(e) => {
+                        if (e.target.value) {
+                          onUpdateSettings({
+                            dateISO: e.target.value,
+                            dateFormat: 'DD/MM/YYYY',
+                          });
+                        }
+                      }}
+                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                    />
+                  </div>
+                </div>
 
                 <button
                   type="button"

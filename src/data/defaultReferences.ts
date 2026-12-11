@@ -244,7 +244,7 @@ export const DEFAULT_SETTINGS: SheetSettings = {
   unitLabel: 'PIEZAS',
   lotNumber: '55/11',
   dateISO: '2026-11-28',
-  dateFormat: 'MM/DD/YYYY',
+  dateFormat: 'DD/MM/YYYY',
   labelsPerSheet: 8,
   signatureMode: 'default',
   customSignatureDataUrl: null,
@@ -257,14 +257,17 @@ export const DEFAULT_SETTINGS: SheetSettings = {
   signatureDarkness: 2,
 };
 
-export function formatLabelDate(dateISO: string, format: DateFormatOption): string {
+export function formatLabelDate(
+  dateISO: string,
+  format: DateFormatOption = 'DD/MM/YYYY'
+): string {
   if (!dateISO) return '';
   const parts = dateISO.split('-');
   if (parts.length !== 3) return dateISO;
   const [year, month, day] = parts;
-  if (format === 'DD/MM/YYYY') return `${day}/${month}/${year}`;
   if (format === 'YYYY-MM-DD') return `${year}-${month}-${day}`;
-  return `${month}/${day}/${year}`;
+  if (format === 'MM/DD/YYYY') return `${month}/${day}/${year}`;
+  return `${day}/${month}/${year}`;
 }
 
 export function loadReferences(): ReferenceItem[] {
@@ -289,6 +292,7 @@ export function loadSettings(): SheetSettings {
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
+      dateFormat: 'DD/MM/YYYY',
       labelsPerSheet: 8,
       signatureMode: 'default',
       customSignatureDataUrl: null,
